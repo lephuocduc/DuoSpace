@@ -108,9 +108,11 @@ class AuthModule {
     this.setLoading(true);
 
     try {
+      this._isFreshInteractiveLogin = true;
       const result = await this.auth.signInWithPopup(provider);
       await this.verifyUserAccess(result.user);
     } catch (error) {
+      this._isFreshInteractiveLogin = false;
       console.error('[DuoSpace Auth] Lỗi đăng nhập:', error);
       if (error.code === 'auth/popup-closed-by-user') {
         this.clearAuthError();
@@ -242,6 +244,9 @@ class AuthModule {
   async signOut() {
     try {
       sessionStorage.removeItem('duospace_mock_auth');
+      if (this.app && this.app.sync && typeof this.app.sync.resetOnSignOut === 'function') {
+        this.app.sync.resetOnSignOut();
+      }
       if (this.auth && this.auth.currentUser) {
         await this.auth.signOut();
       }
@@ -250,6 +255,7 @@ class AuthModule {
     } finally {
       this.currentUser = null;
       this.matchedProfile = null;
+      this._isFreshInteractiveLogin = false;
       this.showLoginScreen();
       this.updateProfileUI(null);
       if (typeof Utils !== 'undefined' && Utils.notify) {
@@ -264,9 +270,20 @@ class AuthModule {
     if (typeof Utils !== 'undefined' && Utils.notify) {
       Utils.notify(`Chào mừng ${this.matchedProfile?.name || this.currentUser.displayName}!`, 'success');
     }
-    // Kích hoạt đồng bộ Cloudflare D1 khi đăng nhập thành công
+    const isFreshLogin = Boolean(this._isFreshInteractiveLogin);
+    this._isFreshInteractiveLogin = false;
+
+    // Kích hoạt đồng bộ Cloudflare D1 khi đăng nhập thành công:
+    // Nếu là đăng nhập mới (nhất là trên máy cũ), luôn xóa pending local cũ và ép kéo dữ liệu mới nhất từ Cloud!
     if (this.app && this.app.sync && this.app.sync.isEnabled) {
-      this.app.sync.pullFromCloud();
+      if (isFreshLogin && typeof this.app.sync.resetForFreshLogin === 'function') {
+        this.app.sync.resetForFreshLogin();
+      }
+      Promise.resolve(this.app.sync.pullFromCloud(isFreshLogin)).then((ok) => {
+        if (ok && typeof this.app.onCloudReady === 'function') {
+          this.app.onCloudReady();
+        }
+      });
     }
   }
 

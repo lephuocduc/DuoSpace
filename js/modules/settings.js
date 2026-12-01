@@ -249,9 +249,9 @@ class SettingsModule {
         this.app.save();
         this.app.render();
 
-        // Đẩy thẳng lên Cloudflare D1 để đồng bộ tức thì
+        // Đẩy thẳng lên Cloudflare D1 để đồng bộ tức thì (chủ động ghi đè theo bản sao lưu)
         if (this.app.sync && this.app.sync.isEnabled) {
-          await this.app.sync.pushToCloud();
+          await this.app.sync.pushToCloud({ forceOverwrite: true });
         }
 
         if (typeof Utils !== 'undefined' && Utils.notify) {

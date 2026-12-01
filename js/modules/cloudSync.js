@@ -11,9 +11,31 @@ class CloudSync {
     this.localVersion = parseInt(localStorage.getItem('duospace_sync_version') || '0', 10);
     this.hasPendingPush = localStorage.getItem('duospace_sync_pending') === '1';
     this.pendingPushAt = parseInt(localStorage.getItem('duospace_sync_pending_at') || '0', 10);
+    this.hasCompletedInitialPull = false;
+    this._pullingPromise = null;
     this._lastSyncedSnapshot = null;
     this._lastSyncedLogIds = new Set();
     this._bindLifecycleListeners();
+  }
+
+  resetForFreshLogin() {
+    if (this.syncTimeout) {
+      clearTimeout(this.syncTimeout);
+      this.syncTimeout = null;
+    }
+    this._setPendingPush(false);
+    this._resyncAfterCurrent = false;
+    this.hasCompletedInitialPull = false;
+    this._lastSyncedSnapshot = null;
+    this._lastSyncedLogIds = new Set();
+    this.cachedEtag = null;
+    localStorage.removeItem('duospace_sync_etag');
+  }
+
+  resetOnSignOut() {
+    this.resetForFreshLogin();
+    this.localVersion = 0;
+    localStorage.removeItem('duospace_sync_version');
   }
 
   _captureSnapshot(data) {
@@ -86,7 +108,7 @@ class CloudSync {
     // Đẩy ngay thay đổi đang chờ khi người dùng chuyển tab hoặc đóng/refresh trang,
     // và tự kiểm tra dữ liệu mới từ thiết bị khác khi quay lại tab
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden' && this.hasPendingPush) {
+      if (document.visibilityState === 'hidden' && this.hasPendingPush && this.hasCompletedInitialPull && this.localVersion > 0) {
         if (this.syncTimeout) {
           clearTimeout(this.syncTimeout);
           this.syncTimeout = null;
@@ -144,11 +166,32 @@ class CloudSync {
   }
 
   _autoCheckCloud() {
-    if (!this.isEnabled || this.isSyncing || this.hasPendingPush) return;
+    if (!this.isEnabled || this.isSyncing || this.hasPendingPush || !this.hasCompletedInitialPull) return;
+    if (window.authManager && !window.authManager.currentUser) return;
     const now = Date.now();
     if (this._lastAutoPullAt && (now - this._lastAutoPullAt < 5000)) return;
     this._lastAutoPullAt = now;
     this.pullFromCloud(false, { silent: true });
+  }
+
+  async _isCloudSameOrOlder(idToken) {
+    if (this.localVersion <= 0) return false;
+    try {
+      const checkHeaders = { 'Authorization': `Bearer ${idToken}` };
+      if (CONFIG.D1_APP_SECRET) checkHeaders['X-App-Secret'] = CONFIG.D1_APP_SECRET;
+      const checkRes = await fetch(`${this.apiUrl}/api/sync/check?v=${this.localVersion}`, {
+        method: 'GET',
+        headers: checkHeaders
+      });
+      if (checkRes.status === 304) return true;
+      if (!checkRes.ok) return false;
+      const checkData = await checkRes.json();
+      if (!checkData.success) return false;
+      const serverVersion = Number(checkData.version) || 0;
+      return serverVersion <= this.localVersion;
+    } catch (_) {
+      return false;
+    }
   }
 
   /**
@@ -158,8 +201,25 @@ class CloudSync {
    * @param {{ silent?: boolean }} options - silent=true để không nhấp nháy trạng thái khi không có thay đổi
    */
   async pullFromCloud(force = false, options = {}) {
-    const silent = Boolean(options && options.silent);
     if (!this.isEnabled) return false;
+    if (this._pullingPromise) {
+      if (!force) return this._pullingPromise;
+      try { await this._pullingPromise; } catch (_) {}
+    }
+
+    const runPull = this._doPullFromCloud(force, options);
+    this._pullingPromise = runPull;
+    try {
+      return await runPull;
+    } finally {
+      if (this._pullingPromise === runPull) {
+        this._pullingPromise = null;
+      }
+    }
+  }
+
+  async _doPullFromCloud(force = false, options = {}) {
+    const silent = Boolean(options && options.silent);
 
     // Lấy Google ID Token từ AuthModule (chờ nếu đang khôi phục phiên)
     const idToken = await window.authManager?.getIdToken();
@@ -168,44 +228,36 @@ class CloudSync {
     }
 
     // Nếu còn thay đổi local chưa kịp đẩy lên Cloud (vd: vừa thêm ghi chú rồi refresh ngay):
-    // - Chỉ cho phép đẩy nếu thay đổi còn mới (< 5 phút) VÀ Cloud chưa có phiên bản mới hơn.
-    // - Nếu là session cũ để lâu (> 5 phút) hoặc Cloud đã có dữ liệu mới từ máy khác -> hủy pending push và tải từ Cloud về!
+    // - BẮT BUỘC localVersion > 0 (máy đã từng đồng bộ), thay đổi còn mới (< 5 phút) VÀ xác nhận được Cloud chưa tăng version!
+    // - Nếu localVersion === 0 (máy cũ/lần đầu đăng nhập), quá hạn (> 5 phút), mạng check lỗi, hoặc Cloud đã có version mới hơn -> HỦY pending push và ép tải sạch từ Cloud về!
+    let forceFullPull = force;
     if (!force && this.hasPendingPush) {
       const PENDING_MAX_AGE_MS = 5 * 60 * 1000;
       const pendingAge = this.pendingPushAt > 0 ? (Date.now() - this.pendingPushAt) : Infinity;
-      let canPushPending = pendingAge <= PENDING_MAX_AGE_MS;
+      let canPushPending = this.localVersion > 0 && pendingAge <= PENDING_MAX_AGE_MS;
 
-      if (canPushPending && this.localVersion > 0) {
-        try {
-          const checkHeaders = { 'Authorization': `Bearer ${idToken}` };
-          if (CONFIG.D1_APP_SECRET) checkHeaders['X-App-Secret'] = CONFIG.D1_APP_SECRET;
-          const checkRes = await fetch(`${this.apiUrl}/api/sync/check?v=${this.localVersion}`, {
-            method: 'GET',
-            headers: checkHeaders
-          });
-          if (checkRes.ok) {
-            const checkData = await checkRes.json();
-            if (checkData.success && checkData.changed && checkData.version > this.localVersion) {
-              canPushPending = false;
-            }
-          }
-        } catch (_) {}
+      if (canPushPending) {
+        canPushPending = await this._isCloudSameOrOlder(idToken);
       }
 
       if (canPushPending) {
-        const pushed = await this.pushToCloud();
-        if (pushed) return true;
+        const pushed = await this.pushToCloud({ allowPrePull: true });
+        if (pushed) {
+          this.hasCompletedInitialPull = true;
+          return true;
+        }
       } else {
         console.warn('[CloudSync] Discarding stale local pending push to avoid overwriting newer Cloud data');
         this._setPendingPush(false);
+        forceFullPull = true;
       }
     }
 
     try {
       if (!silent) this.setSyncStatus('loading', 'Đang kiểm tra dữ liệu...');
 
-      // BƯỚC 1: Nếu không ép tải (force), kiểm tra nhẹ qua /api/sync/check (Chỉ tốn 1 row read siêu nhẹ)
-      if (!force && this.localVersion > 0) {
+      // BƯỚC 1: Nếu không ép tải (forceFullPull), kiểm tra nhẹ qua /api/sync/check (Chỉ tốn 1 row read siêu nhẹ)
+      if (!forceFullPull && this.localVersion > 0) {
         const checkHeaders = {
           'Authorization': `Bearer ${idToken}`
         };
@@ -219,6 +271,7 @@ class CloudSync {
 
         // Nếu máy chủ báo 304 Not Modified hoặc changed = false -> Dữ liệu trên máy bạn đã mới nhất!
         if (checkRes.status === 304) {
+          this.hasCompletedInitialPull = true;
           this._captureSnapshot(this.storage.getData());
           if (!silent) this.setSyncStatus('success', 'Dữ liệu đã mới nhất (304)');
           return true;
@@ -227,6 +280,7 @@ class CloudSync {
         if (checkRes.ok) {
           const checkData = await checkRes.json();
           if (checkData.success && !checkData.changed) {
+            this.hasCompletedInitialPull = true;
             this._captureSnapshot(this.storage.getData());
             if (!silent) this.setSyncStatus('success', 'Dữ liệu đã mới nhất');
             return true;
@@ -240,7 +294,7 @@ class CloudSync {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${idToken}`
       };
-      if (this.cachedEtag && !force) headers['If-None-Match'] = this.cachedEtag;
+      if (this.cachedEtag && !forceFullPull) headers['If-None-Match'] = this.cachedEtag;
       if (CONFIG.D1_APP_SECRET) headers['X-App-Secret'] = CONFIG.D1_APP_SECRET;
 
       const res = await fetch(`${this.apiUrl}/api/sync`, {
@@ -249,6 +303,7 @@ class CloudSync {
       });
 
       if (res.status === 304) {
+        this.hasCompletedInitialPull = true;
         this._captureSnapshot(this.storage.getData());
         this.setSyncStatus('success', 'Dữ liệu đã mới nhất');
         return true;
@@ -280,10 +335,18 @@ class CloudSync {
         }
         const merged = this.storage.mergeWithDefaults(cloudData);
         this.storage.save(merged);
+        this.hasCompletedInitialPull = true;
+        this._setPendingPush(false);
         this._captureSnapshot(merged);
         if (window.app && typeof window.app.render === 'function') {
-          window.app.data = merged;
-          window.app.render();
+          const prevInit = window.app._isInitializing;
+          window.app._isInitializing = true;
+          try {
+            window.app.data = merged;
+            window.app.render();
+          } finally {
+            window.app._isInitializing = prevInit;
+          }
         }
         this.setSyncStatus('success', 'Đã đồng bộ từ Cloud');
         return true;
@@ -298,6 +361,14 @@ class CloudSync {
   // Đẩy dữ liệu từ LocalStorage lên Cloudflare D1 (debounce 800ms + chỉ gửi bảng thay đổi để tối ưu rows written)
   debouncePushToCloud(delay = 800) {
     if (!this.isEnabled) return;
+    // KHÔNG bao giờ đánh dấu pending push hoặc đẩy lên Cloud khi chưa đăng nhập hoặc chưa hoàn tất pull ban đầu!
+    if (!this.hasCompletedInitialPull) {
+      console.warn('[CloudSync] Skipping push before initial Cloud pull completes');
+      return;
+    }
+    if (window.authManager && !window.authManager.currentUser && typeof window.authManager.getIdToken === 'function' && window.authManager.authStateResolved) {
+      return;
+    }
     this._setPendingPush(true);
     if (this.syncTimeout) clearTimeout(this.syncTimeout);
 
@@ -307,8 +378,14 @@ class CloudSync {
     }, delay);
   }
 
-  async pushToCloud() {
+  async pushToCloud(options = {}) {
+    const forceOverwrite = Boolean(options && options.forceOverwrite);
+    const allowPrePull = Boolean(options && options.allowPrePull);
     if (!this.isEnabled) return false;
+    if (!forceOverwrite && !allowPrePull && !this.hasCompletedInitialPull) {
+      console.warn('[CloudSync] Blocked pushToCloud before initial pull from Cloud');
+      return false;
+    }
     if (this.isSyncing) {
       this._resyncAfterCurrent = true;
       return false;
@@ -330,15 +407,21 @@ class CloudSync {
       const safeUserCode = rawUserCode === 'Đ' ? 'D' : (rawUserCode === 'S' ? 'S' : 'Both');
       const { payload, hasChanges } = this._buildDiffPayload(currentData, rawUserCode);
 
-      if (!hasChanges) {
+      if (!forceOverwrite && !hasChanges) {
         this._setPendingPush(false);
         this.setSyncStatus('success', 'Dữ liệu đã mới nhất');
         return true;
       }
 
+      payload.baseVersion = this.localVersion || 0;
+      if (forceOverwrite) {
+        payload.forceOverwrite = true;
+      }
+
       const headers = {
         'Content-Type': 'application/json',
         'X-User-Code': safeUserCode,
+        'X-Base-Version': String(this.localVersion || 0),
         'Authorization': `Bearer ${idToken}`
       };
       if (CONFIG.D1_APP_SECRET) headers['X-App-Secret'] = CONFIG.D1_APP_SECRET;
@@ -350,6 +433,23 @@ class CloudSync {
         body: JSON.stringify(payload),
         keepalive: isPageHidden
       });
+
+      // Server từ chối vì Cloud đã có phiên bản mới hơn (409 Conflict) -> Hủy push cũ và tải bản mới từ Cloud!
+      if (res.status === 409) {
+        console.warn('[CloudSync] 409 Conflict: Cloud has newer data, pulling latest instead of overwriting');
+        this._setPendingPush(false);
+        this._resyncAfterCurrent = false;
+        if (this.syncTimeout) {
+          clearTimeout(this.syncTimeout);
+          this.syncTimeout = null;
+        }
+        this.isSyncing = false;
+        await this.pullFromCloud(true);
+        if (typeof Utils !== 'undefined' && Utils.notify) {
+          Utils.notify('Cloud có dữ liệu mới hơn — đã tự tải bản mới nhất về để tránh ghi đè!', 'info');
+        }
+        return false;
+      }
 
       if (!res.ok) throw new Error(`HTTP error ${res.status}`);
       const result = await res.json();
@@ -398,13 +498,28 @@ class CloudSync {
 
     try {
       this.setSyncStatus('loading', 'Đang đồng bộ...');
-      // Nếu máy hiện tại có thay đổi chưa kịp đẩy lên Cloud -> đẩy lên trước để không bị ghi đè mất!
+      const idToken = await window.authManager?.getIdToken();
+      if (!idToken) {
+        this.setSyncStatus('idle', 'Cloud');
+        if (typeof Utils !== 'undefined' && Utils.notify) {
+          Utils.notify('Bạn chưa đăng nhập. Vui lòng đăng nhập để đồng bộ Cloud.', 'warning');
+        }
+        return;
+      }
+
+      // Chỉ đẩy thay đổi local nếu máy đã pull xong từ Cloud VÀ Cloud chưa có phiên bản mới hơn!
       if (this.hasPendingPush) {
         if (this.syncTimeout) {
           clearTimeout(this.syncTimeout);
           this.syncTimeout = null;
         }
-        await this.pushToCloud();
+        const safeToPush = this.hasCompletedInitialPull && this.localVersion > 0 && (await this._isCloudSameOrOlder(idToken));
+        if (safeToPush) {
+          await this.pushToCloud();
+        } else {
+          console.warn('[CloudSync] Discarding stale pending push during manualSync');
+          this._setPendingPush(false);
+        }
       }
       const success = await this.pullFromCloud(true); // force=true để đảm bảo ép tải mới nhất khi bấm thủ công
       if (success) {
@@ -412,17 +527,9 @@ class CloudSync {
           Utils.notify('Đã cập nhật dữ liệu mới nhất từ Cloud!', 'success');
         }
       } else {
-        const idToken = await window.authManager?.getIdToken();
-        if (!idToken) {
-          this.setSyncStatus('idle', 'Cloud');
-          if (typeof Utils !== 'undefined' && Utils.notify) {
-            Utils.notify('Bạn chưa đăng nhập. Vui lòng đăng nhập để đồng bộ Cloud.', 'warning');
-          }
-        } else {
-          this.setSyncStatus('error', 'Lỗi kết nối');
-          if (typeof Utils !== 'undefined' && Utils.notify) {
-            Utils.notify('Không thể đồng bộ Cloud hoặc chưa có kết nối mạng', 'error');
-          }
+        this.setSyncStatus('error', 'Lỗi kết nối');
+        if (typeof Utils !== 'undefined' && Utils.notify) {
+          Utils.notify('Không thể đồng bộ Cloud hoặc chưa có kết nối mạng', 'error');
         }
       }
     } catch (err) {

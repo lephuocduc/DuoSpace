@@ -6,7 +6,7 @@
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-User-Code, X-App-Secret, If-None-Match, If-Modified-Since",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-User-Code, X-App-Secret, X-Base-Version, If-None-Match, If-Modified-Since",
   "Access-Control-Expose-Headers": "ETag, X-Data-Version, X-Updated-At"
 };
 
@@ -46,6 +46,43 @@ async function ensureExtendedTables(db) {
     await db.prepare("ALTER TABLE notes ADD COLUMN sensitive INTEGER DEFAULT 0").run();
   } catch (_) {}
   extendedTablesEnsured = true;
+}
+
+/**
+ * Kiểm tra xung đột phiên bản (Optimistic Concurrency Control) cho POST /api/sync.
+ * Chặn tuyệt đối máy cũ / trình duyệt cache JS cũ (không gửi baseVersion hoặc baseVersion < serverVersion)
+ * ghi đè dữ liệu mới hơn trên Cloudflare D1.
+ */
+export function checkSyncVersionConflict(serverVersion, payload = {}, headerBaseVersion = null) {
+  const srvVer = Number(serverVersion) || 0;
+  if (srvVer <= 0) return { ok: true };
+  if (payload && payload.forceOverwrite === true) return { ok: true };
+
+  const rawBase = (payload && payload.baseVersion !== undefined && payload.baseVersion !== null)
+    ? payload.baseVersion
+    : headerBaseVersion;
+
+  if (rawBase === undefined || rawBase === null || rawBase === "") {
+    return {
+      ok: false,
+      reason: "missing_base_version",
+      serverVersion: srvVer,
+      error: "Outdated client: missing baseVersion. Please refresh to pull latest Cloud data."
+    };
+  }
+
+  const clientBase = Number(rawBase);
+  if (!Number.isFinite(clientBase) || clientBase < srvVer) {
+    return {
+      ok: false,
+      reason: "stale_version",
+      clientBase,
+      serverVersion: srvVer,
+      error: `Version conflict: client baseVersion (${clientBase}) is behind Cloud version (${srvVer}).`
+    };
+  }
+
+  return { ok: true };
 }
 
 // Cache giá bạc trong nước (5 phút)
@@ -591,6 +628,25 @@ export default {
       if (request.method === "POST" && path === "/api/sync") {
         const payload = await request.json();
         const userCode = request.headers.get("X-User-Code") || payload.userCode || "Đ";
+
+        // BẢO VỆ CHỐNG MÁY CŨ GHI ĐÈ: kiểm tra baseVersion so với version hiện tại trên D1 trước khi ghi
+        const currentState = await db.prepare("SELECT version, updated_at FROM app_state WHERE id = 'duospace_global_state'").first();
+        const serverVersion = currentState ? (currentState.version || 0) : 0;
+        const versionCheck = checkSyncVersionConflict(serverVersion, payload, request.headers.get("X-Base-Version"));
+        if (!versionCheck.ok) {
+          return jsonResponse({
+            success: false,
+            conflict: true,
+            reason: versionCheck.reason,
+            error: versionCheck.error,
+            serverVersion: versionCheck.serverVersion,
+            updatedAt: currentState?.updated_at || null
+          }, 409, {
+            "X-Data-Version": String(versionCheck.serverVersion),
+            "X-Updated-At": currentState?.updated_at || ""
+          });
+        }
+
         const statements = [];
 
         // Tạo checksum mới từ mốc thời gian và tổng lượng item

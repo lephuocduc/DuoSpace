@@ -79,28 +79,33 @@ class DuoSpaceApp {
 
     this.updateToggleAmountsIcon();
 
-    // Fetch realtime USD rate & Render all
+    // Render UI ban đầu từ localStorage (không gọi fetchRealtimeUsdRate hay updateAllPrices trước khi pullFromCloud xong!)
     this.render();
     this._isInitializing = false;
-    this.investment.fetchRealtimeUsdRate();
 
     // ── RESTORE ACTIVE TAB AFTER REFRESH ──
     if (typeof TabsManager !== 'undefined' && typeof TabsManager.initFromStorage === 'function') {
       TabsManager.initFromStorage();
     }
 
-    // ── SYNC WITH CLOUDFLARE D1 & AUTO PRICE UPDATE ──
-    const runInitialPriceUpdate = () => {
-      if (typeof priceUpdater !== 'undefined') {
-        priceUpdater.updateAllPrices(true); // Cập nhật giá mới mỗi khi refresh trang
-        priceUpdater.startAutoUpdate();     // Sau đó tự kiểm tra định kỳ
-      }
-    };
-
+    // ── SYNC WITH CLOUDFLARE D1 & AUTO PRICE UPDATE (Chỉ chạy cập nhật giá sau khi đồng bộ Cloud thành công) ──
     if (this.sync && this.sync.isEnabled) {
-      Promise.resolve(this.sync.pullFromCloud()).finally(runInitialPriceUpdate);
+      Promise.resolve(this.sync.pullFromCloud()).then((ok) => {
+        if (ok) this.onCloudReady();
+      });
     } else {
-      runInitialPriceUpdate();
+      this.onCloudReady();
+    }
+  }
+
+  /** Chỉ kích hoạt cập nhật tỷ giá USD & giá thị trường tự động SAU KHI đã đồng bộ xong dữ liệu mới nhất từ Cloud. */
+  onCloudReady() {
+    if (this._cloudReadyStarted) return;
+    this._cloudReadyStarted = true;
+    this.investment.fetchRealtimeUsdRate();
+    if (typeof priceUpdater !== 'undefined') {
+      priceUpdater.updateAllPrices(true);
+      priceUpdater.startAutoUpdate();
     }
   }
 
@@ -142,7 +147,7 @@ class DuoSpaceApp {
   /** Lưu trạng thái ứng dụng hiện tại vào LocalStorage và đồng bộ ngầm lên Cloudflare D1. */
   save() {
     this.storage.save(this.data);
-    if (!this._isInitializing && this.sync && this.sync.isEnabled) {
+    if (!this._isInitializing && this.sync && this.sync.isEnabled && this.sync.hasCompletedInitialPull) {
       this.sync.debouncePushToCloud();
     }
   }

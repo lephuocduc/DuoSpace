@@ -13,7 +13,10 @@
   - Mọi bảng đồng bộ (`investments`, `notes`, `system_logs`, `todos`, `bike_maintenances`...) **bắt buộc phải trả về `id` ở `GET /api/sync` và dùng `id` cố định** (không sinh `Math.random()` mới mỗi lần sync cho bản ghi đã tồn tại).
   - Với `investments` và `notes`: lọc trùng theo tên/`id` và đồng bộ cả thao tác xóa.
   - Với `system_logs`: mọi bản ghi tạo mới trong `js/modules/log.js` phải có `id` duy nhất và được chống trùng khi sync.
-- **Bảo toàn dữ liệu khi sửa `CloudSync`:**
+- **Bảo toàn dữ liệu khi sửa `CloudSync` & chống máy cũ ghi đè:**
+  - **Không bao giờ** cho phép `fetchRealtimeUsdRate()`, `priceUpdater.updateAllPrices()`, hay `debouncePushToCloud()` chạy trước khi đăng nhập và hoàn tất `pullFromCloud()` lần đầu (`hasCompletedInitialPull === true`).
+  - Khi đăng nhập mới (`signInWithGoogle()`), luôn xóa pending local cũ (`resetForFreshLogin()`) và ép `pullFromCloud(true)` từ Cloud về trước.
+  - Phía Worker (`POST /api/sync`) bắt buộc kiểm tra `baseVersion` (`checkSyncVersionConflict`): từ chối bằng **HTTP 409 Conflict** nếu client thiếu `baseVersion` (JS cache cũ) hoặc `baseVersion < serverVersion` (trừ khi khôi phục backup với `forceOverwrite: true`).
   - Kiểm tra kỹ vòng lặp `pullFromCloud()` ↔ `pushToCloud()` để tránh ghi đè dữ liệu mới trên Cloud hoặc spam write vượt hạn mức `100.000 rows written/ngày`.
 
 ## 3. Quy tắc nghiệp vụ DuoSpace
