@@ -157,11 +157,43 @@ class NotesModule {
     );
   }
   
+  showUnsavedDialog() {
+    const dialog = document.getElementById('noteUnsavedModal');
+    if (dialog) {
+      dialog.classList.remove('hidden');
+      return true;
+    }
+    return false;
+  }
+
+  dismissUnsavedDialog() {
+    const dialog = document.getElementById('noteUnsavedModal');
+    if (dialog) dialog.classList.add('hidden');
+  }
+
+  confirmSaveAndClose() {
+    this.dismissUnsavedDialog();
+    this.saveNote();
+  }
+
+  confirmDiscardAndClose() {
+    this.dismissUnsavedDialog();
+    this.closeModal(true);
+  }
+
   closeModal(force = false) {
+    const unsavedDialog = document.getElementById('noteUnsavedModal');
+    // Nếu hộp thoại xác nhận đang mở và người dùng bấm Esc -> chỉ đóng hộp thoại xác nhận, giữ nguyên sổ tay
+    if (!force && unsavedDialog && !unsavedDialog.classList.contains('hidden')) {
+      this.dismissUnsavedDialog();
+      return;
+    }
+
     const modal = document.getElementById('noteModal');
     if (!modal || modal.classList.contains('hidden')) return;
 
     if (!force && this.hasUnsavedChanges()) {
+      if (this.showUnsavedDialog()) return;
       const shouldSave = confirm('Sổ tay chưa được lưu. Bạn có muốn lưu lại không?');
       if (shouldSave) {
         this.saveNote();
@@ -169,6 +201,7 @@ class NotesModule {
       }
     }
 
+    this.dismissUnsavedDialog();
     this._initialModalState = null;
     modal.querySelector('div').classList.remove('scale-100', 'opacity-100');
     modal.querySelector('div').classList.add('scale-95', 'opacity-0');

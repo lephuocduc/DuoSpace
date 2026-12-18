@@ -1760,6 +1760,39 @@
     </div>
   </div>
 
+  <!-- Unsaved Note Confirm Modal -->
+  <div id="noteUnsavedModal" onclick="if(event.target === this) window.app.notes.dismissUnsavedDialog()"
+    class="fixed inset-0 z-[60] bg-slate-900/50 backdrop-blur-sm hidden flex items-center justify-center p-4">
+    <div
+      class="w-full max-w-sm bg-white dark:bg-slate-900 rounded-2xl p-5 shadow-2xl border border-gray-100 dark:border-slate-800 space-y-4">
+      <div class="flex items-start gap-3">
+        <div
+          class="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+          <i class="fa-solid fa-triangle-exclamation text-base"></i>
+        </div>
+        <div class="space-y-1">
+          <h4 class="text-sm font-bold text-gray-900 dark:text-white">Sổ tay chưa được lưu</h4>
+          <p class="text-xs text-gray-500 dark:text-slate-400 leading-relaxed">Bạn có thay đổi chưa lưu trong sổ tay.
+            Bạn muốn làm gì tiếp theo?</p>
+        </div>
+      </div>
+      <div class="flex flex-col sm:flex-row gap-2 pt-1">
+        <button onclick="window.app.notes.confirmSaveAndClose()"
+          class="flex-1 py-2.5 px-3 bg-amber-500 hover:bg-amber-600 text-white font-semibold rounded-xl text-xs shadow-sm active:scale-98 transition-all">
+          Lưu và thoát
+        </button>
+        <button onclick="window.app.notes.confirmDiscardAndClose()"
+          class="flex-1 py-2.5 px-3 bg-rose-50 hover:bg-rose-100 dark:bg-rose-900/30 dark:hover:bg-rose-900/50 text-rose-600 dark:text-rose-400 font-semibold rounded-xl text-xs active:scale-98 transition-all">
+          Không Lưu
+        </button>
+        <button onclick="window.app.notes.dismissUnsavedDialog()"
+          class="py-2.5 px-4 bg-gray-100 hover:bg-gray-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-gray-700 dark:text-slate-300 font-semibold rounded-xl text-xs active:scale-98 transition-all">
+          Exit
+        </button>
+      </div>
+    </div>
+  </div>
+
   <div id="appToast" role="status" aria-live="polite"
     class="fixed left-1/2 -translate-x-1/2 bottom-20 z-[60] hidden max-w-[90%] rounded-xl px-4 py-3 text-sm font-medium shadow-lg">
   </div>
@@ -1792,7 +1825,7 @@
   <script src="js/modules/log.js?v=3.4"></script>
   <script src="js/modules/shopping.js"></script>
   <script src="js/modules/calendar.js?v=3.1"></script>
-  <script src="js/modules/notes.js?v=3.4"></script>
+  <script src="js/modules/notes.js?v=3.5"></script>
   <script src="js/main.js?v=3.9"></script>
 </body>
 
