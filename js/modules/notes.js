@@ -7,6 +7,138 @@ class NotesModule {
     this.container = document.getElementById('notesContainer');
     this.revealedNotes = new Set();
     this.searchQuery = '';
+    this._draggedNoteId = null;
+  }
+
+  getSortedNotes(notes = this.app.data.notes || []) {
+    return [...notes].sort((a, b) => {
+      const pinDiff = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
+      if (pinDiff !== 0) return pinDiff;
+      const hasOrderA = typeof a.sortOrder === 'number' && !isNaN(a.sortOrder);
+      const hasOrderB = typeof b.sortOrder === 'number' && !isNaN(b.sortOrder);
+      if (hasOrderA && hasOrderB && a.sortOrder !== b.sortOrder) {
+        return a.sortOrder - b.sortOrder;
+      }
+      if (hasOrderA !== hasOrderB) return hasOrderA ? -1 : 1;
+      return new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt);
+    });
+  }
+
+  _normalizeGroupOrders(isPinned) {
+    const group = this.getSortedNotes().filter(n => Boolean(n.pinned) === Boolean(isPinned));
+    group.forEach((n, idx) => { n.sortOrder = idx; });
+    return group;
+  }
+
+  reorderNote(draggedId, targetId) {
+    if (!draggedId || !targetId || draggedId === targetId) return false;
+    const notes = this.app.data.notes || [];
+    const dragged = notes.find(n => n.id === draggedId);
+    const target = notes.find(n => n.id === targetId);
+    if (!dragged || !target) return false;
+
+    // Chỉ cho phép di chuyển giữa các thẻ cùng nhóm (pin với pin, không pin với không pin)
+    if (Boolean(dragged.pinned) !== Boolean(target.pinned)) return false;
+
+    const group = this.getSortedNotes(notes).filter(n => Boolean(n.pinned) === Boolean(dragged.pinned));
+    const fromIdx = group.findIndex(n => n.id === draggedId);
+    const toIdx = group.findIndex(n => n.id === targetId);
+    if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return false;
+
+    group.splice(fromIdx, 1);
+    group.splice(toIdx, 0, dragged);
+    group.forEach((n, idx) => { n.sortOrder = idx; });
+
+    this.app.save();
+    this.render();
+    return true;
+  }
+
+  onDragStart(event, id) {
+    this._draggedNoteId = id;
+    if (event?.dataTransfer) {
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('text/plain', id);
+    }
+    event?.currentTarget?.classList?.add('opacity-50', 'scale-[0.98]');
+  }
+
+  onDragOver(event, targetId) {
+    if (!this._draggedNoteId || this._draggedNoteId === targetId) return;
+    const notes = this.app.data.notes || [];
+    const dragged = notes.find(n => n.id === this._draggedNoteId);
+    const target = notes.find(n => n.id === targetId);
+    if (!dragged || !target || Boolean(dragged.pinned) !== Boolean(target.pinned)) return;
+
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+    event.currentTarget?.classList?.add('ring-2', 'ring-indigo-400', 'border-indigo-400');
+  }
+
+  onDragLeave(event) {
+    event.currentTarget?.classList?.remove('ring-2', 'ring-indigo-400', 'border-indigo-400');
+  }
+
+  onDrop(event, targetId) {
+    event.preventDefault();
+    event.currentTarget?.classList?.remove('ring-2', 'ring-indigo-400', 'border-indigo-400');
+    const draggedId = this._draggedNoteId || event.dataTransfer?.getData('text/plain');
+    this._draggedNoteId = null;
+    if (draggedId && targetId && draggedId !== targetId) {
+      this.reorderNote(draggedId, targetId);
+    }
+  }
+
+  onDragEnd(event) {
+    this._draggedNoteId = null;
+    event?.currentTarget?.classList?.remove('opacity-50', 'scale-[0.98]');
+  }
+
+  onTouchDragStart(event, id) {
+    if (!event?.touches?.length) return;
+    event.stopPropagation();
+    this._draggedNoteId = id;
+    this._touchHoverTargetId = null;
+    const card = event.currentTarget?.closest?.('[data-note-id]');
+    card?.classList?.add('opacity-60', 'ring-2', 'ring-amber-400');
+  }
+
+  onTouchDragMove(event) {
+    if (!this._draggedNoteId || !event?.touches?.length) return;
+    event.preventDefault();
+    const touch = event.touches[0];
+    const el = document.elementFromPoint?.(touch.clientX, touch.clientY);
+    const targetCard = el?.closest?.('[data-note-id]');
+    const targetId = targetCard?.getAttribute?.('data-note-id');
+
+    document.querySelectorAll?.('[data-note-id].ring-indigo-400')?.forEach(c => {
+      c.classList.remove('ring-2', 'ring-indigo-400');
+    });
+
+    if (targetId && targetId !== this._draggedNoteId) {
+      const notes = this.app.data.notes || [];
+      const dragged = notes.find(n => n.id === this._draggedNoteId);
+      const target = notes.find(n => n.id === targetId);
+      if (dragged && target && Boolean(dragged.pinned) === Boolean(target.pinned)) {
+        this._touchHoverTargetId = targetId;
+        targetCard.classList.add('ring-2', 'ring-indigo-400');
+        return;
+      }
+    }
+    this._touchHoverTargetId = null;
+  }
+
+  onTouchDragEnd() {
+    const draggedId = this._draggedNoteId;
+    const targetId = this._touchHoverTargetId;
+    this._draggedNoteId = null;
+    this._touchHoverTargetId = null;
+    document.querySelectorAll?.('[data-note-id]')?.forEach(c => {
+      c.classList.remove('opacity-60', 'ring-2', 'ring-amber-400', 'ring-indigo-400');
+    });
+    if (draggedId && targetId && draggedId !== targetId) {
+      this.reorderNote(draggedId, targetId);
+    }
   }
 
   search(query) {
@@ -27,6 +159,15 @@ class NotesModule {
     const note = (this.app.data.notes || []).find(n => n.id === id);
     if (!note) return;
     note.pinned = !note.pinned;
+    if (note.pinned) {
+      const pinnedOthers = this.getSortedNotes().filter(n => n.id !== id && n.pinned);
+      note.sortOrder = 0;
+      pinnedOthers.forEach((n, idx) => { n.sortOrder = idx + 1; });
+      this._normalizeGroupOrders(false);
+    } else {
+      note.sortOrder = null;
+      this._normalizeGroupOrders(true);
+    }
     this.app.save();
     this.render();
     if (typeof Utils !== 'undefined' && Utils.notify) {
@@ -50,12 +191,8 @@ class NotesModule {
       return;
     }
     
-    // Sort: ưu tiên ghi chú đã ghim (pinned) lên đầu, sau đó mới nhất trước
-    let sorted = [...notes].sort((a, b) => {
-      const pinDiff = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
-      if (pinDiff !== 0) return pinDiff;
-      return new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt);
-    });
+    // Sort: ưu tiên ghi chú đã ghim (pinned) lên đầu, sau đó theo thứ tự kéo thả (sortOrder) hoặc mới nhất trước
+    let sorted = this.getSortedNotes(notes);
     if (this.searchQuery) {
       sorted = sorted.filter(n => {
         const titleMatch = (n.title || '').toLowerCase().includes(this.searchQuery);
@@ -97,14 +234,24 @@ class NotesModule {
         ? 'bg-amber-500 text-white shadow-sm hover:bg-amber-600'
         : 'bg-white/80 dark:bg-slate-800/80 text-gray-400 hover:text-amber-600 dark:hover:text-amber-400 opacity-70 hover:opacity-100';
 
+      const dragAttrs = this.searchQuery
+        ? ''
+        : `draggable="true" ondragstart="window.app.notes.onDragStart(event, '${note.id}')" ondragover="window.app.notes.onDragOver(event, '${note.id}')" ondragleave="window.app.notes.onDragLeave(event)" ondrop="window.app.notes.onDrop(event, '${note.id}')" ondragend="window.app.notes.onDragEnd(event)"`;
+      const dragHandleHtml = this.searchQuery
+        ? ''
+        : `<button type="button" onclick="event.stopPropagation()" ontouchstart="window.app.notes.onTouchDragStart(event, '${note.id}')" ontouchmove="window.app.notes.onTouchDragMove(event)" ontouchend="window.app.notes.onTouchDragEnd()" title="Kéo để đổi vị trí" class="w-6 h-6 rounded-full flex items-center justify-center text-gray-400 hover:text-gray-600 dark:hover:text-slate-200 cursor-grab active:cursor-grabbing touch-none opacity-60 hover:opacity-100">
+              <i class="fa-solid fa-grip-vertical text-[10px]"></i>
+            </button>`;
+
       html += `
-        <div class="${cardBorder} border p-3 rounded-xl cursor-pointer hover:shadow-md transition-all flex flex-col h-full relative group" onclick="window.app.notes.openModal('${note.id}')">
+        <div data-note-id="${note.id}" data-pinned="${isPinned ? '1' : '0'}" ${dragAttrs} class="${cardBorder} border p-3 rounded-xl cursor-pointer hover:shadow-md transition-all flex flex-col h-full relative group" onclick="window.app.notes.openModal('${note.id}')">
           <div class="absolute top-2 right-2 flex items-center gap-1">
+            ${dragHandleHtml}
             <button onclick="event.stopPropagation(); window.app.notes.togglePin('${note.id}')" title="${isPinned ? 'Bỏ ghim' : 'Ghim lên đầu'}" class="w-6 h-6 rounded-full flex items-center justify-center transition-colors ${pinBtnClass}">
               <i class="fa-solid fa-thumbtack text-[10px] ${isPinned ? '' : 'rotate-45'}"></i>
             </button>
           </div>
-          <h4 class="text-sm font-bold text-gray-800 dark:text-gray-200 mb-1 truncate pr-8">${safeTitle}</h4>
+          <h4 class="text-sm font-bold text-gray-800 dark:text-gray-200 mb-1 truncate pr-14">${safeTitle}</h4>
           ${contentHtml}
           <div class="mt-2.5 pt-2 border-t border-amber-200/50 dark:border-amber-800/50 flex justify-between items-center text-[11px] text-gray-400 dark:text-slate-500 gap-1">
             <span class="truncate"><i class="fa-regular fa-clock mr-1"></i>${Utils.formatDate(note.updatedAt || note.createdAt)}</span>
@@ -252,12 +399,17 @@ class NotesModule {
         };
       }
     } else {
-      this.app.data.notes.push({
+      const unpinned = this.getSortedNotes().filter(n => !n.pinned);
+      const newNote = {
         id: 'note-' + Date.now(),
         title, content, sensitive,
+        pinned: false,
+        sortOrder: 0,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString()
-      });
+      };
+      unpinned.forEach((n, idx) => { n.sortOrder = idx + 1; });
+      this.app.data.notes.push(newNote);
     }
     
     this.app.save();

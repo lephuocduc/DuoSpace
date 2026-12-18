@@ -40,7 +40,7 @@ async function ensureExtendedTables(db) {
       amount REAL DEFAULT 0, user TEXT DEFAULT 'Both', notes TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )`),
     db.prepare(`CREATE TABLE IF NOT EXISTS notes (
-      id TEXT PRIMARY KEY, title TEXT NOT NULL, content TEXT, sensitive INTEGER DEFAULT 0, pinned INTEGER DEFAULT 0,
+      id TEXT PRIMARY KEY, title TEXT NOT NULL, content TEXT, sensitive INTEGER DEFAULT 0, pinned INTEGER DEFAULT 0, sort_order INTEGER,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )`),
     db.prepare(`CREATE TABLE IF NOT EXISTS push_subscriptions (
@@ -54,6 +54,9 @@ async function ensureExtendedTables(db) {
   } catch (_) {}
   try {
     await db.prepare("ALTER TABLE notes ADD COLUMN pinned INTEGER DEFAULT 0").run();
+  } catch (_) {}
+  try {
+    await db.prepare("ALTER TABLE notes ADD COLUMN sort_order INTEGER").run();
   } catch (_) {}
   extendedTablesEnsured = true;
 }
@@ -632,6 +635,7 @@ export default {
               content: n.content,
               sensitive: Boolean(n.sensitive),
               pinned: Boolean(n.pinned),
+              sortOrder: n.sort_order !== undefined && n.sort_order !== null ? Number(n.sort_order) : null,
               createdAt: n.created_at,
               updatedAt: n.updated_at
             }))
@@ -949,11 +953,12 @@ export default {
             const id = n.id || `note-${Math.random().toString(36).substr(2, 9)}`;
             const createdAt = n.createdAt || new Date().toISOString();
             const updatedAt = n.updatedAt || createdAt;
+            const sortOrderVal = (typeof n.sortOrder === "number" && Number.isFinite(n.sortOrder)) ? n.sortOrder : null;
             statements.push(
               db.prepare(`
-                INSERT OR REPLACE INTO notes (id, title, content, sensitive, pinned, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-              `).bind(id, n.title || "", n.content || "", n.sensitive ? 1 : 0, n.pinned ? 1 : 0, createdAt, updatedAt)
+                INSERT OR REPLACE INTO notes (id, title, content, sensitive, pinned, sort_order, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+              `).bind(id, n.title || "", n.content || "", n.sensitive ? 1 : 0, n.pinned ? 1 : 0, sortOrderVal, createdAt, updatedAt)
             );
           }
         }

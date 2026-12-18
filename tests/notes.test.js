@@ -112,3 +112,28 @@ test('togglePin prioritizes pinned notes at the top even if older than unpinned 
   assert.equal(app.data.notes[0].pinned, false);
   assert.ok(elements.notesContainer.innerHTML.indexOf('Ghi chú mới hơn') < elements.notesContainer.innerHTML.indexOf('Ghi chú cũ được ghim'));
 });
+
+test('reorderNote allows moving within pinned group and within unpinned group, but blocks cross-group moves', () => {
+  const { app, notes } = setupNotes();
+  app.data.notes = [
+    { id: 'p1', title: 'Pin 1', content: '', pinned: true, sortOrder: 0, updatedAt: '2026-12-18T00:00:00Z' },
+    { id: 'p2', title: 'Pin 2', content: '', pinned: true, sortOrder: 1, updatedAt: '2026-12-17T00:00:00Z' },
+    { id: 'u1', title: 'Normal 1', content: '', pinned: false, sortOrder: 0, updatedAt: '2026-12-18T00:00:00Z' },
+    { id: 'u2', title: 'Normal 2', content: '', pinned: false, sortOrder: 1, updatedAt: '2026-12-17T00:00:00Z' }
+  ];
+
+  // Reorder pinned with pinned -> allowed
+  assert.equal(notes.reorderNote('p2', 'p1'), true);
+  assert.deepEqual(Array.from(notes.getSortedNotes(), n => n.id), ['p2', 'p1', 'u1', 'u2']);
+
+  // Reorder unpinned with unpinned -> allowed
+  assert.equal(notes.reorderNote('u2', 'u1'), true);
+  assert.deepEqual(Array.from(notes.getSortedNotes(), n => n.id), ['p2', 'p1', 'u2', 'u1']);
+
+  // Reorder pinned with unpinned -> blocked!
+  const savesBefore = app.saveCalls;
+  assert.equal(notes.reorderNote('p2', 'u2'), false);
+  assert.equal(notes.reorderNote('u1', 'p1'), false);
+  assert.equal(app.saveCalls, savesBefore);
+  assert.deepEqual(Array.from(notes.getSortedNotes(), n => n.id), ['p2', 'p1', 'u2', 'u1']);
+});
