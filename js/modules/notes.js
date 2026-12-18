@@ -107,11 +107,22 @@ class NotesModule {
       note = (this.app.data.notes || []).find(n => n.id === id);
     }
     
+    const initialTitle = note ? (note.title || '') : '';
+    const initialContent = note ? (note.content || '') : '';
+    const initialSensitive = Boolean(note && note.sensitive);
+
     document.getElementById('noteId').value = id || '';
-    document.getElementById('noteTitle').value = note ? note.title : '';
-    document.getElementById('noteContent').value = note ? note.content : '';
+    document.getElementById('noteTitle').value = initialTitle;
+    document.getElementById('noteContent').value = initialContent;
     const sensitiveEl = document.getElementById('noteSensitive');
-    if (sensitiveEl) sensitiveEl.checked = Boolean(note && note.sensitive);
+    if (sensitiveEl) sensitiveEl.checked = initialSensitive;
+
+    this._initialModalState = {
+      id: id || '',
+      title: initialTitle,
+      content: initialContent,
+      sensitive: initialSensitive
+    };
     
     const delBtn = document.getElementById('deleteNoteBtn');
     if (delBtn) {
@@ -133,14 +144,35 @@ class NotesModule {
       }, 10);
     }
   }
+
+  hasUnsavedChanges() {
+    const initial = this._initialModalState || { title: '', content: '', sensitive: false };
+    const title = (document.getElementById('noteTitle')?.value || '').trim();
+    const content = (document.getElementById('noteContent')?.value || '').trim();
+    const sensitive = Boolean(document.getElementById('noteSensitive')?.checked);
+    return (
+      title !== (initial.title || '').trim() ||
+      content !== (initial.content || '').trim() ||
+      sensitive !== Boolean(initial.sensitive)
+    );
+  }
   
-  closeModal() {
+  closeModal(force = false) {
     const modal = document.getElementById('noteModal');
-    if (modal) {
-      modal.querySelector('div').classList.remove('scale-100', 'opacity-100');
-      modal.querySelector('div').classList.add('scale-95', 'opacity-0');
-      setTimeout(() => modal.classList.add('hidden'), 300);
+    if (!modal || modal.classList.contains('hidden')) return;
+
+    if (!force && this.hasUnsavedChanges()) {
+      const shouldSave = confirm('Sổ tay chưa được lưu. Bạn có muốn lưu lại không?');
+      if (shouldSave) {
+        this.saveNote();
+        return;
+      }
     }
+
+    this._initialModalState = null;
+    modal.querySelector('div').classList.remove('scale-100', 'opacity-100');
+    modal.querySelector('div').classList.add('scale-95', 'opacity-0');
+    setTimeout(() => modal.classList.add('hidden'), 300);
   }
   
   saveNote() {
@@ -175,7 +207,7 @@ class NotesModule {
     
     this.app.save();
     this.render();
-    this.closeModal();
+    this.closeModal(true);
     Utils.notify('Đã lưu ghi chú!');
   }
   
@@ -184,7 +216,7 @@ class NotesModule {
     this.app.data.notes = (this.app.data.notes || []).filter(n => n.id !== id);
     this.app.save();
     this.render();
-    this.closeModal();
+    this.closeModal(true);
     Utils.notify('Đã xóa ghi chú!');
   }
   
