@@ -23,6 +23,17 @@ class NotesModule {
     this.render();
   }
 
+  togglePin(id) {
+    const note = (this.app.data.notes || []).find(n => n.id === id);
+    if (!note) return;
+    note.pinned = !note.pinned;
+    this.app.save();
+    this.render();
+    if (typeof Utils !== 'undefined' && Utils.notify) {
+      Utils.notify(note.pinned ? 'Đã ghim sổ tay lên đầu!' : 'Đã bỏ ghim sổ tay', 'success');
+    }
+  }
+
   render() {
     this.container = document.getElementById('notesContainer');
     if (!this.container) return;
@@ -39,8 +50,12 @@ class NotesModule {
       return;
     }
     
-    // Sort by updated at & filter by search query
-    let sorted = [...notes].sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
+    // Sort: ưu tiên ghi chú đã ghim (pinned) lên đầu, sau đó mới nhất trước
+    let sorted = [...notes].sort((a, b) => {
+      const pinDiff = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
+      if (pinDiff !== 0) return pinDiff;
+      return new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt);
+    });
     if (this.searchQuery) {
       sorted = sorted.filter(n => {
         const titleMatch = (n.title || '').toLowerCase().includes(this.searchQuery);
@@ -61,6 +76,7 @@ class NotesModule {
     let html = '<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">';
     sorted.forEach(note => {
       const isSensitive = Boolean(note.sensitive);
+      const isPinned = Boolean(note.pinned);
       const isRevealed = this.revealedNotes.has(note.id);
       const safeTitle = Utils.escapeHtml(note.title || '');
       const rawContent = note.content || '';
@@ -74,15 +90,21 @@ class NotesModule {
              <i class="fa-regular ${isRevealed ? 'fa-eye-slash' : 'fa-eye'}"></i> ${isRevealed ? 'Ẩn' : 'Hiện'}
            </button>`
         : '';
+      const cardBorder = isPinned
+        ? 'bg-amber-50/90 dark:bg-amber-900/20 border-amber-300 dark:border-amber-600/60 ring-1 ring-amber-200/80 dark:ring-amber-700/40'
+        : 'bg-amber-50 dark:bg-amber-900/10 border-amber-100 dark:border-amber-800/30';
+      const pinBtnClass = isPinned
+        ? 'bg-amber-500 text-white shadow-sm hover:bg-amber-600'
+        : 'bg-white/80 dark:bg-slate-800/80 text-gray-400 hover:text-amber-600 dark:hover:text-amber-400 opacity-70 hover:opacity-100';
 
       html += `
-        <div class="bg-amber-50 dark:bg-amber-900/10 border border-amber-100 dark:border-amber-800/30 p-3 rounded-xl cursor-pointer hover:shadow-md transition-shadow flex flex-col h-full relative group" onclick="window.app.notes.openModal('${note.id}')">
-          <div class="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity">
-            <button onclick="event.stopPropagation(); window.app.notes.openModal('${note.id}')" class="w-6 h-6 rounded-full bg-white dark:bg-slate-800 shadow-sm text-amber-600 flex items-center justify-center hover:bg-amber-100">
-              <i class="fa-solid fa-pen text-[10px]"></i>
+        <div class="${cardBorder} border p-3 rounded-xl cursor-pointer hover:shadow-md transition-all flex flex-col h-full relative group" onclick="window.app.notes.openModal('${note.id}')">
+          <div class="absolute top-2 right-2 flex items-center gap-1">
+            <button onclick="event.stopPropagation(); window.app.notes.togglePin('${note.id}')" title="${isPinned ? 'Bỏ ghim' : 'Ghim lên đầu'}" class="w-6 h-6 rounded-full flex items-center justify-center transition-colors ${pinBtnClass}">
+              <i class="fa-solid fa-thumbtack text-[10px] ${isPinned ? '' : 'rotate-45'}"></i>
             </button>
           </div>
-          <h4 class="text-sm font-bold text-gray-800 dark:text-gray-200 mb-1 truncate pr-7">${safeTitle}</h4>
+          <h4 class="text-sm font-bold text-gray-800 dark:text-gray-200 mb-1 truncate pr-8">${safeTitle}</h4>
           ${contentHtml}
           <div class="mt-2.5 pt-2 border-t border-amber-200/50 dark:border-amber-800/50 flex justify-between items-center text-[11px] text-gray-400 dark:text-slate-500 gap-1">
             <span class="truncate"><i class="fa-regular fa-clock mr-1"></i>${Utils.formatDate(note.updatedAt || note.createdAt)}</span>

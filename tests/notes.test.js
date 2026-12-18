@@ -92,3 +92,23 @@ test('dismissUnsavedDialog ("Exit") closes warning dialog and keeps editing note
   assert.equal(elements.noteModal.classList.contains('hidden'), false);
   assert.equal(app.saveCalls, 0);
 });
+
+test('togglePin prioritizes pinned notes at the top even if older than unpinned notes', () => {
+  const { app, notes, elements } = setupNotes();
+  app.data.notes = [
+    { id: 'n1', title: 'Ghi chú cũ được ghim', content: 'A', pinned: false, updatedAt: '2026-01-01T00:00:00Z' },
+    { id: 'n2', title: 'Ghi chú mới hơn', content: 'B', pinned: false, updatedAt: '2026-12-18T00:00:00Z' }
+  ];
+
+  notes.render();
+  assert.ok(elements.notesContainer.innerHTML.indexOf('Ghi chú mới hơn') < elements.notesContainer.innerHTML.indexOf('Ghi chú cũ được ghim'));
+
+  notes.togglePin('n1');
+  assert.equal(app.data.notes[0].pinned, true);
+  assert.equal(app.saveCalls, 1);
+  assert.ok(elements.notesContainer.innerHTML.indexOf('Ghi chú cũ được ghim') < elements.notesContainer.innerHTML.indexOf('Ghi chú mới hơn'));
+
+  notes.togglePin('n1');
+  assert.equal(app.data.notes[0].pinned, false);
+  assert.ok(elements.notesContainer.innerHTML.indexOf('Ghi chú mới hơn') < elements.notesContainer.innerHTML.indexOf('Ghi chú cũ được ghim'));
+});
