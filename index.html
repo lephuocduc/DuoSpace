@@ -5,6 +5,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
   <title>DuoSpace</title>
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#4f46e5">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="DuoSpace">
   <link rel="icon" type="image/svg+xml"
     href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%234f46e5'/%3E%3Cstop offset='100%25' stop-color='%232563eb'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Ctext x='32' y='43' font-family='Inter,Arial,sans-serif' font-size='28' font-weight='800' fill='white' text-anchor='middle'%3EDS%3C/text%3E%3C/svg%3E">
   <script>
@@ -891,6 +896,31 @@
               class="w-full py-2 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 text-rose-600 dark:text-rose-400 rounded-xl text-xs font-semibold border border-rose-100 dark:border-rose-900/50 transition-colors">
               <i class="fa-solid fa-arrow-right-from-bracket mr-1.5"></i> Đăng xuất tài khoản
             </button>
+          </div>
+
+          <!-- Thông báo nhắc việc Web Push (PWA) -->
+          <div
+            class="bg-white dark:bg-slate-800 rounded-2xl p-5 shadow-sm border border-gray-100 dark:border-slate-700/60 space-y-3">
+            <div class="flex items-center justify-between">
+              <h2 class="text-sm font-bold text-gray-800 dark:text-slate-200 flex items-center">
+                <i class="fa-solid fa-bell text-indigo-500 mr-2"></i>Thông báo nhắc việc (Web Push)
+              </h2>
+              <span id="pushStatusBadge"
+                class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-gray-100 dark:bg-slate-700 text-gray-500 dark:text-slate-400">Chưa
+                bật</span>
+            </div>
+            <p id="pushStatusDesc" class="text-xs text-gray-500 dark:text-slate-400 leading-relaxed">Nhận thông báo đẩy
+              trực tiếp trên điện thoại / máy tính lúc 08:00 sáng khi có việc To-Do tới hạn.</p>
+            <div class="flex gap-2">
+              <button type="button" id="pushToggleBtn" onclick="window.app.push?.enablePush()"
+                class="flex-1 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold shadow-sm transition-colors">
+                <i class="fa-regular fa-bell mr-1.5"></i>Bật thông báo
+              </button>
+              <button type="button" id="pushTestBtn" onclick="window.app.push?.sendTestPush()"
+                class="hidden px-3.5 py-2 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-600 dark:text-indigo-400 rounded-xl text-xs font-semibold transition-colors">
+                <i class="fa-solid fa-paper-plane mr-1"></i>Gửi thử
+              </button>
+            </div>
           </div>
 
           <!-- Quản lý Danh mục (Categories) -->
@@ -1826,7 +1856,8 @@
   <script src="js/modules/shopping.js"></script>
   <script src="js/modules/calendar.js?v=3.1"></script>
   <script src="js/modules/notes.js?v=3.5"></script>
-  <script src="js/main.js?v=3.9"></script>
+  <script src="js/modules/pushNotifications.js?v=1.0"></script>
+  <script src="js/main.js?v=3.10"></script>
 </body>
 
 </html>

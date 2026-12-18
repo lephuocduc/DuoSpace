@@ -1,7 +1,9 @@
 /**
  * Cloudflare Worker REST API cho DuoSpace D1 Database
- * Hỗ trợ đồng bộ dữ liệu (Sync) 2 chiều giữa Client (LocalStorage) và D1.
+ * Hỗ trợ đồng bộ dữ liệu (Sync) 2 chiều giữa Client (LocalStorage) và D1,
+ * lấy giá bạc DOJI live và gửi Web Push Notification cho To-Do tới hạn.
  */
+import { sendWebPush, buildDueTodosNotification } from "./webPush.js";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -39,6 +41,11 @@ async function ensureExtendedTables(db) {
     )`),
     db.prepare(`CREATE TABLE IF NOT EXISTS notes (
       id TEXT PRIMARY KEY, title TEXT NOT NULL, content TEXT, sensitive INTEGER DEFAULT 0,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS push_subscriptions (
+      endpoint TEXT PRIMARY KEY, p256dh TEXT NOT NULL, auth TEXT NOT NULL,
+      user_code TEXT DEFAULT 'Đ', user_agent TEXT DEFAULT '',
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )`)
   ]);
@@ -388,6 +395,14 @@ export default {
         return jsonResponse({ success: false, error: "Không thể lấy giá bạc trong nước lúc này" }, 502);
       }
       return jsonResponse(data, 200, { "Cache-Control": "public, max-age=300" });
+    }
+
+    // Public read-only endpoint: Lấy VAPID Public Key cho Web Push
+    if (request.method === "GET" && path === "/api/push/vapid-public-key") {
+      if (!env.VAPID_PUBLIC_KEY) {
+        return jsonResponse({ success: false, error: "Web Push chưa được cấu hình VAPID_PUBLIC_KEY" }, 503);
+      }
+      return jsonResponse({ success: true, publicKey: env.VAPID_PUBLIC_KEY }, 200, { "Cache-Control": "public, max-age=3600" });
     }
 
     // Xác thực Google Firebase Auth Token (Chỉ Đức & Sương)
@@ -961,9 +976,122 @@ export default {
         });
       }
 
+      // 4. POST /api/push/subscribe: Lưu đăng ký nhận Web Push của thiết bị vào D1
+      if (request.method === "POST" && path === "/api/push/subscribe") {
+        const body = await request.json();
+        const sub = body.subscription || body;
+        const endpoint = sub?.endpoint;
+        const p256dh = sub?.keys?.p256dh;
+        const auth = sub?.keys?.auth;
+        if (!endpoint || !p256dh || !auth) {
+          return jsonResponse({ success: false, error: "Thiếu thông tin push subscription hợp lệ" }, 400);
+        }
+        const email = (authResult.user?.email || "").toLowerCase();
+        const userCode = email.includes("suong") ? "S" : "Đ";
+        const ua = (request.headers.get("User-Agent") || "").slice(0, 200);
+
+        await db.prepare(`
+          INSERT OR REPLACE INTO push_subscriptions (endpoint, p256dh, auth, user_code, user_agent, updated_at)
+          VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        `).bind(endpoint, p256dh, auth, userCode, ua).run();
+
+        return jsonResponse({ success: true, userCode });
+      }
+
+      // 5. POST /api/push/unsubscribe: Hủy đăng ký Web Push của thiết bị
+      if (request.method === "POST" && path === "/api/push/unsubscribe") {
+        const body = await request.json();
+        const endpoint = body?.endpoint;
+        if (endpoint) {
+          await db.prepare("DELETE FROM push_subscriptions WHERE endpoint = ?").bind(endpoint).run();
+        }
+        return jsonResponse({ success: true });
+      }
+
+      // 6. POST /api/push/test: Gửi thông báo thử nghiệm tới thiết bị hiện tại (hoặc tất cả thiết bị của user)
+      if (request.method === "POST" && path === "/api/push/test") {
+        if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_JWK) {
+          return jsonResponse({ success: false, error: "Web Push chưa được cấu hình VAPID keys trên Worker" }, 503);
+        }
+        const body = await request.json().catch(() => ({}));
+        const email = (authResult.user?.email || "").toLowerCase();
+        const userCode = email.includes("suong") ? "S" : "Đ";
+        const subsRes = body.endpoint
+          ? await db.prepare("SELECT * FROM push_subscriptions WHERE endpoint = ?").bind(body.endpoint).all()
+          : await db.prepare("SELECT * FROM push_subscriptions WHERE user_code = ?").bind(userCode).all();
+        const subs = subsRes.results || [];
+        if (subs.length === 0) {
+          return jsonResponse({ success: false, error: "Thiết bị chưa đăng ký nhận thông báo" }, 404);
+        }
+
+        const vapidConfig = {
+          subject: env.VAPID_SUBJECT || "mailto:leducst1@gmail.com",
+          publicKey: env.VAPID_PUBLIC_KEY,
+          privateJwk: env.VAPID_PRIVATE_JWK
+        };
+        const payload = {
+          title: "DuoSpace: Thông báo hoạt động tốt! 🔔",
+          body: "Bạn sẽ tự động nhận nhắc việc To-Do sắp đến hạn lúc 08:00 sáng mỗi ngày.",
+          url: "./#todo",
+          tag: "duospace-test"
+        };
+
+        let sent = 0;
+        for (const sub of subs) {
+          const res = await sendWebPush(sub, payload, vapidConfig);
+          if (res.ok) sent++;
+          else if (res.gone) {
+            await db.prepare("DELETE FROM push_subscriptions WHERE endpoint = ?").bind(sub.endpoint).run();
+          }
+        }
+        return jsonResponse({ success: sent > 0, sent, total: subs.length });
+      }
+
       return jsonResponse({ error: "Endpoint not found" }, 404);
     } catch (error) {
       return jsonResponse({ error: error.message || String(error) }, 500);
+    }
+  },
+
+  /**
+   * Cron Trigger (01:00 UTC = 08:00 giờ Việt Nam mỗi ngày):
+   * Kiểm tra các công việc To-Do chưa xong sắp đến hạn / quá hạn và gửi Web Push tới các thiết bị đã đăng ký.
+   */
+  async scheduled(event, env, ctx) {
+    const db = env.DB || env.duospace_db;
+    if (!db || !env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_JWK) return;
+
+    await ensureExtendedTables(db);
+    const [subsRes, todosRes] = await Promise.all([
+      db.prepare("SELECT * FROM push_subscriptions").all(),
+      db.prepare("SELECT id, title, user, due_date, done FROM todos WHERE done = 0 AND due_date IS NOT NULL AND due_date != ''").all()
+    ]);
+
+    const subs = subsRes.results || [];
+    const todos = todosRes.results || [];
+    if (subs.length === 0 || todos.length === 0) return;
+
+    // Tính ngày hiện tại theo giờ Việt Nam (UTC+7)
+    const vnNow = new Date(Date.now() + 7 * 60 * 60 * 1000);
+    const todayStr = vnNow.toISOString().slice(0, 10);
+
+    const vapidConfig = {
+      subject: env.VAPID_SUBJECT || "mailto:leducst1@gmail.com",
+      publicKey: env.VAPID_PUBLIC_KEY,
+      privateJwk: env.VAPID_PRIVATE_JWK
+    };
+
+    for (const sub of subs) {
+      const notif = buildDueTodosNotification(todos, sub.user_code, todayStr);
+      if (!notif) continue;
+      try {
+        const res = await sendWebPush(sub, notif, vapidConfig);
+        if (res.gone) {
+          await db.prepare("DELETE FROM push_subscriptions WHERE endpoint = ?").bind(sub.endpoint).run();
+        }
+      } catch (err) {
+        console.error("[WebPush Cron] Failed for endpoint:", err);
+      }
     }
   }
 };

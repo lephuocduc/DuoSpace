@@ -37,6 +37,7 @@ class DuoSpaceApp {
     this.shopping = new ShoppingModule(this);
     this.calendar = new CalendarModule(this);
     this.notes = new NotesModule(this);
+    this.push = typeof PushNotificationsModule !== 'undefined' ? new PushNotificationsModule(this) : null;
 
     // Initial config
     if (this.data.isDarkMode) {
@@ -86,6 +87,11 @@ class DuoSpaceApp {
     // ── RESTORE ACTIVE TAB AFTER REFRESH ──
     if (typeof TabsManager !== 'undefined' && typeof TabsManager.initFromStorage === 'function') {
       TabsManager.initFromStorage();
+    }
+
+    // ── WEB PUSH SERVICE WORKER INIT ──
+    if (this.push && typeof this.push.init === 'function') {
+      this.push.init();
     }
 
     // ── SYNC WITH CLOUDFLARE D1 & AUTO PRICE UPDATE (Chỉ chạy cập nhật giá sau khi đồng bộ Cloud thành công) ──
