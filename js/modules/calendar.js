@@ -30,7 +30,7 @@ class CalendarModule {
     }
     
     // Sort by date ascending
-    const sorted = [...events].sort((a, b) => new Date(a.date) - new Date(b.date));
+    const sorted = events.toSorted((a, b) => new Date(a.date) - new Date(b.date));
     
     const now = new Date();
     now.setHours(0, 0, 0, 0);

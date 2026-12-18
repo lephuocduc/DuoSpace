@@ -80,7 +80,7 @@ class HealthModule {
     const countEl = document.getElementById('healthLogCount');
     if (!container) return;
 
-    const logs = [...(this.app.data.healthLogs || [])].sort((a, b) => {
+    const logs = (this.app.data.healthLogs || []).toSorted((a, b) => {
       const dateA = new Date(a.date).getTime() || 0;
       const dateB = new Date(b.date).getTime() || 0;
       if (dateA !== dateB) return dateB - dateA;

@@ -12,9 +12,9 @@ class AuthModule {
     this.authStateResolved = false;
 
     // Promise giúp các module khác (như CloudSync) chờ Firebase xác định trạng thái đăng nhập
-    this.authReady = new Promise((resolve) => {
-      this._resolveAuthReady = resolve;
-    });
+    const { promise: authReady, resolve: resolveAuthReady } = Promise.withResolvers();
+    this.authReady = authReady;
+    this._resolveAuthReady = resolveAuthReady;
 
     this.init();
   }

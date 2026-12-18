@@ -11,7 +11,7 @@ class NotesModule {
   }
 
   getSortedNotes(notes = this.app.data.notes || []) {
-    return [...notes].sort((a, b) => {
+    return notes.toSorted((a, b) => {
       const pinDiff = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
       if (pinDiff !== 0) return pinDiff;
       const hasOrderA = typeof a.sortOrder === 'number' && !isNaN(a.sortOrder);

@@ -14,7 +14,7 @@ class ShoppingModule {
     const items = this.app.data.shoppingList || [];
     
     // Sort: undone first, then by created at
-    const sorted = [...items].sort((a, b) => {
+    const sorted = items.toSorted((a, b) => {
       if (a.done !== b.done) return a.done ? 1 : -1;
       return new Date(b.createdAt) - new Date(a.createdAt);
     });

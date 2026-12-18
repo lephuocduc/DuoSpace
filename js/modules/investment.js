@@ -338,7 +338,7 @@ class InvestmentModule {
   }
 
   recalculateAsset(asset) {
-    const purchases = [...(asset.purchases || [])].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+    const purchases = (asset.purchases || []).toSorted((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
     let totalQty = 0;
     let totalCost = 0;
     for (const p of purchases) {

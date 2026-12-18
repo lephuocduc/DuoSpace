@@ -10,7 +10,7 @@ class WeightChart {
     const ctx = document.getElementById('weightChart');
     if (!ctx) return;
 
-    const sorted = [...(catWeights || [])].sort((a, b) => new Date(a.date) - new Date(b.date));
+    const sorted = (catWeights || []).toSorted((a, b) => new Date(a.date) - new Date(b.date));
     const labels = sorted.map(w => {
       const d = new Date(w.date);
       return `${d.getDate()}/${d.getMonth() + 1}`;

@@ -79,7 +79,7 @@ class CatsModule {
     const container = document.getElementById('catWeightHistoryList');
     if (!container) return;
 
-    const sorted = [...(this.app.data.catWeights || [])].sort((a, b) => new Date(b.date) - new Date(a.date));
+    const sorted = (this.app.data.catWeights || []).toSorted((a, b) => new Date(b.date) - new Date(a.date));
 
     if (sorted.length === 0) {
       container.innerHTML = '<p class="text-xs text-gray-400 text-center py-4">Chưa có dữ liệu cân nặng nào</p>';
