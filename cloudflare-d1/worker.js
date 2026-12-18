@@ -8,9 +8,58 @@ import { sendWebPush, buildDueTodosNotification } from "./webPush.js";
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-User-Code, X-App-Secret, X-Base-Version, If-None-Match, If-Modified-Since",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-User-Code, X-App-Secret, X-Base-Version, X-Shortcut-Key, If-None-Match, If-Modified-Since",
   "Access-Control-Expose-Headers": "ETag, X-Data-Version, X-Updated-At"
 };
+
+export const DEFAULT_SHORTCUT_NOTE_TITLE = "Ghi Chú Chung";
+export const DEFAULT_SHORTCUT_NOTE_ID = "note-shortcut-ghi-chu-chung";
+
+function timingSafeEqualStr(a, b) {
+  const strA = String(a || "");
+  const strB = String(b || "");
+  if (!strA || strA.length !== strB.length) return false;
+  let diff = 0;
+  for (let i = 0; i < strA.length; i++) {
+    diff |= strA.charCodeAt(i) ^ strB.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+export function verifyShortcutKey(request, env, bodyKey = null) {
+  const expected = env && env.SHORTCUT_API_KEY ? String(env.SHORTCUT_API_KEY).trim() : "";
+  if (!expected) {
+    return { ok: false, status: 503, error: "SHORTCUT_API_KEY chưa được cấu hình trên Worker" };
+  }
+  const headerKey = request.headers.get("X-Shortcut-Key");
+  const authHeader = request.headers.get("Authorization") || "";
+  const bearerKey = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : null;
+  const provided = (headerKey || bearerKey || bodyKey || "").trim();
+
+  if (!provided || !timingSafeEqualStr(provided, expected)) {
+    return { ok: false, status: 401, error: "Unauthorized: Sai hoặc thiếu X-Shortcut-Key" };
+  }
+  return { ok: true };
+}
+
+export function formatShortcutNoteLine(noteText, now = new Date()) {
+  const clean = String(noteText || "").trim();
+  if (!clean) return "";
+  const vn = new Date(now.getTime() + 7 * 60 * 60 * 1000);
+  const dd = String(vn.getUTCDate()).padStart(2, "0");
+  const mm = String(vn.getUTCMonth() + 1).padStart(2, "0");
+  const yyyy = vn.getUTCFullYear();
+  const hh = String(vn.getUTCHours()).padStart(2, "0");
+  const min = String(vn.getUTCMinutes()).padStart(2, "0");
+  return `- [${dd}/${mm}/${yyyy} ${hh}:${min}] ${clean}`;
+}
+
+export function appendShortcutNoteContent(existingContent, line) {
+  const cleanLine = String(line || "").trim();
+  if (!cleanLine) return String(existingContent || "");
+  const existing = String(existingContent || "").replace(/\s+$/, "");
+  return existing ? `${existing}\n${cleanLine}` : cleanLine;
+}
 
 // Cấu hình bảo mật DuoSpace
 const FIREBASE_PROJECT_ID = "duospace-94616";
@@ -409,6 +458,91 @@ export default {
         return jsonResponse({ success: false, error: "Web Push chưa được cấu hình VAPID_PUBLIC_KEY" }, 503);
       }
       return jsonResponse({ success: true, publicKey: env.VAPID_PUBLIC_KEY }, 200, { "Cache-Control": "public, max-age=3600" });
+    }
+
+    // Apple Shortcut endpoint: Ghi nhanh vào sổ tay "Ghi Chú Chung" (bảo vệ bằng X-Shortcut-Key)
+    if (request.method === "POST" && path === "/api/shortcut/note") {
+      let body = {};
+      try {
+        body = await request.json();
+      } catch (_) {
+        return jsonResponse({ success: false, error: "Body JSON không hợp lệ" }, 400);
+      }
+
+      const keyCheck = verifyShortcutKey(request, env, body?.key);
+      if (!keyCheck.ok) {
+        return jsonResponse({ success: false, error: keyCheck.error }, keyCheck.status);
+      }
+
+      const rawNote = body?.note ?? body?.text ?? body?.content ?? "";
+      const line = formatShortcutNoteLine(rawNote);
+      if (!line) {
+        return jsonResponse({ success: false, error: "Thiếu nội dung ghi chú (trường 'note')" }, 400);
+      }
+
+      const targetTitle = String(body?.title || DEFAULT_SHORTCUT_NOTE_TITLE).trim() || DEFAULT_SHORTCUT_NOTE_TITLE;
+      const db = env.DB || env.duospace_db;
+      if (!db) {
+        return jsonResponse({ success: false, error: "D1 database binding 'DB' hoặc 'duospace_db' is missing" }, 500);
+      }
+
+      try {
+        await ensureExtendedTables(db);
+        const existingNotesRes = await db.prepare("SELECT id, title, content FROM notes").all();
+        const existingNotes = existingNotesRes.results || [];
+        const normalizedTarget = targetTitle.toLowerCase();
+        const isDefaultTitle = normalizedTarget === DEFAULT_SHORTCUT_NOTE_TITLE.toLowerCase();
+
+        const matchedNote = existingNotes.find(n => String(n.title || "").trim().toLowerCase() === normalizedTarget)
+          || (isDefaultTitle ? existingNotes.find(n => n.id === DEFAULT_SHORTCUT_NOTE_ID) : null);
+
+        const nowIso = new Date().toISOString();
+        const newContent = appendShortcutNoteContent(matchedNote?.content || "", line);
+        const noteId = matchedNote ? matchedNote.id : (isDefaultTitle
+          ? DEFAULT_SHORTCUT_NOTE_ID
+          : `note-shortcut-${Date.now().toString(36)}`);
+        const newChecksum = `${Date.now()}-shortcut`;
+
+        const statements = [];
+        if (matchedNote) {
+          statements.push(
+            db.prepare("UPDATE notes SET content = ?, updated_at = ? WHERE id = ?")
+              .bind(newContent, nowIso, noteId)
+          );
+        } else {
+          statements.push(
+            db.prepare(`
+              INSERT INTO notes (id, title, content, sensitive, pinned, sort_order, created_at, updated_at)
+              VALUES (?, ?, ?, 0, 0, NULL, ?, ?)
+            `).bind(noteId, targetTitle, newContent, nowIso, nowIso)
+          );
+        }
+
+        // Tăng version trong app_state để các thiết bị DuoSpace tự động kéo note mới về
+        statements.push(
+          db.prepare(`
+            INSERT INTO app_state (id, usd_rate, settings_json, version, checksum, updated_by, updated_at)
+            VALUES ('duospace_global_state', 25400, '{}', 1, ?, 'Shortcut', CURRENT_TIMESTAMP)
+            ON CONFLICT(id) DO UPDATE SET
+              version = COALESCE(app_state.version, 0) + 1,
+              checksum = excluded.checksum,
+              updated_by = 'Shortcut',
+              updated_at = CURRENT_TIMESTAMP
+          `).bind(newChecksum)
+        );
+
+        await db.batch(statements);
+
+        return jsonResponse({
+          success: true,
+          noteId,
+          title: matchedNote ? matchedNote.title : targetTitle,
+          line,
+          created: !matchedNote
+        }, 200);
+      } catch (err) {
+        return jsonResponse({ success: false, error: err.message || String(err) }, 500);
+      }
     }
 
     // Xác thực Google Firebase Auth Token (Chỉ Đức & Sương)
