@@ -33,8 +33,16 @@ function createMockDb(initialNotes = []) {
         },
         async run() {
           if (/INSERT INTO notes/i.test(sql)) {
-            const [id, title, content, createdAt, updatedAt] = boundArgs;
-            notes.push({ id, title, content, sensitive: 0, pinned: 0, sort_order: null, created_at: createdAt, updated_at: updatedAt });
+            const [id, title, content, pinned, sortOrder, createdAt, updatedAt] = boundArgs;
+            notes.push({ id, title, content, sensitive: 0, pinned, sort_order: sortOrder, created_at: createdAt, updated_at: updatedAt });
+          } else if (/UPDATE notes SET content = \?, pinned = 1, updated_at = \? WHERE id = \?/i.test(sql)) {
+            const [content, updatedAt, id] = boundArgs;
+            const target = notes.find(n => n.id === id);
+            if (target) {
+              target.content = content;
+              target.pinned = 1;
+              target.updated_at = updatedAt;
+            }
           } else if (/UPDATE notes SET content = \?, updated_at = \? WHERE id = \?/i.test(sql)) {
             const [content, updatedAt, id] = boundArgs;
             const target = notes.find(n => n.id === id);
@@ -121,10 +129,13 @@ test('POST /api/shortcut/note creates "Ghi Chú Chung" then appends without dupl
   assert.equal(data1.title, 'Ghi Chú Chung');
   assert.equal(data1.noteId, workerMod.DEFAULT_SHORTCUT_NOTE_ID);
   assert.equal(mockDb.notes.length, 1);
+  assert.equal(mockDb.notes[0].pinned, 1);
+  assert.equal(mockDb.notes[0].sort_order, 0);
   assert.equal(mockDb.getVersion(), 6);
   assert.equal(mockDb.getLastUpdatedBy(), 'Shortcut');
 
-  // 2. Second request appends to the exact same note
+  // 2. Second request appends to the exact same note and keeps it pinned even if unpinned
+  mockDb.notes[0].pinned = 0;
   const res2 = await worker.fetch(new Request('https://duospace-api.duc-todo-api.workers.dev/api/shortcut/note', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Shortcut-Key': 'test-key-xyz' },
@@ -135,6 +146,7 @@ test('POST /api/shortcut/note creates "Ghi Chú Chung" then appends without dupl
   assert.equal(data2.success, true);
   assert.equal(data2.created, false);
   assert.equal(mockDb.notes.length, 1);
+  assert.equal(mockDb.notes[0].pinned, 1);
   assert.equal(mockDb.notes[0].content.split('\n').length, 2);
   assert.match(mockDb.notes[0].content, /Thử ghi chú 1 2 3\n-\s\[\d{2}\/\d{2}\/\d{4}\s\d{2}:\d{2}\]\sGhi chú thứ hai$/);
   assert.equal(mockDb.getVersion(), 7);

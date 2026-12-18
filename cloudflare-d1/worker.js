@@ -505,16 +505,25 @@ export default {
 
         const statements = [];
         if (matchedNote) {
-          statements.push(
-            db.prepare("UPDATE notes SET content = ?, updated_at = ? WHERE id = ?")
-              .bind(newContent, nowIso, noteId)
-          );
+          if (isDefaultTitle) {
+            statements.push(
+              db.prepare("UPDATE notes SET content = ?, pinned = 1, updated_at = ? WHERE id = ?")
+                .bind(newContent, nowIso, noteId)
+            );
+          } else {
+            statements.push(
+              db.prepare("UPDATE notes SET content = ?, updated_at = ? WHERE id = ?")
+                .bind(newContent, nowIso, noteId)
+            );
+          }
         } else {
+          const initialPinned = isDefaultTitle ? 1 : 0;
+          const initialSortOrder = isDefaultTitle ? 0 : null;
           statements.push(
             db.prepare(`
               INSERT INTO notes (id, title, content, sensitive, pinned, sort_order, created_at, updated_at)
-              VALUES (?, ?, ?, 0, 0, NULL, ?, ?)
-            `).bind(noteId, targetTitle, newContent, nowIso, nowIso)
+              VALUES (?, ?, ?, 0, ?, ?, ?, ?)
+            `).bind(noteId, targetTitle, newContent, initialPinned, initialSortOrder, nowIso, nowIso)
           );
         }
 
