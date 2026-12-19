@@ -23,7 +23,11 @@ class MotorbikeModule {
   loadBikeInfoToForm() {
     const s = this.app.data.settings || {};
     const fields = {
+      bikeNmaxPlate: s.nmaxPlate || '',
+      bikeNmaxChassis: s.nmaxChassis || '',
       bikeNmaxOdo: s.nmaxOdo ? Number(s.nmaxOdo).toLocaleString('vi-VN') : '',
+      bikeGrandePlate: s.grandePlate || '',
+      bikeGrandeChassis: s.grandeChassis || '',
       bikeGrandeOdo: s.grandeOdo ? Number(s.grandeOdo).toLocaleString('vi-VN') : '',
     };
     Object.entries(fields).forEach(([id, value]) => {
@@ -34,6 +38,16 @@ class MotorbikeModule {
 
   saveBikeInfo() {
     const s = this.app.data.settings || (this.app.data.settings = {});
+    const nmaxPlateEl = document.getElementById('bikeNmaxPlate');
+    const nmaxChassisEl = document.getElementById('bikeNmaxChassis');
+    const grandePlateEl = document.getElementById('bikeGrandePlate');
+    const grandeChassisEl = document.getElementById('bikeGrandeChassis');
+
+    if (nmaxPlateEl) s.nmaxPlate = nmaxPlateEl.value.trim();
+    if (nmaxChassisEl) s.nmaxChassis = nmaxChassisEl.value.trim();
+    if (grandePlateEl) s.grandePlate = grandePlateEl.value.trim();
+    if (grandeChassisEl) s.grandeChassis = grandeChassisEl.value.trim();
+
     s.nmaxOdo = this._parseIntegerInput(document.getElementById('bikeNmaxOdo')?.value) || 0;
     s.grandeOdo = this._parseIntegerInput(document.getElementById('bikeGrandeOdo')?.value) || 0;
     this.syncWearTodos(['NMAX', 'Grande'], { saveAndRender: false });
@@ -442,10 +456,16 @@ class MotorbikeModule {
 
     const s = this.app.data.settings || {};
     const currentOdo = bike === 'NMAX' ? (s.nmaxOdo || 14850) : (s.grandeOdo || 8200);
-    const bikeInfo = CONFIG.VEHICLES[bike];
+    const plate = bike === 'NMAX' ? (s.nmaxPlate || '') : (s.grandePlate || '');
+    const chassis = bike === 'NMAX' ? (s.nmaxChassis || '') : (s.grandeChassis || '');
 
     if (titleEl) titleEl.innerText = `Trạng Thái Phụ Tùng: ${bike}`;
-    if (bikeOdoEl) bikeOdoEl.innerText = `ODO Hiện tại: ${currentOdo.toLocaleString('vi-VN')} km • BS: ${bikeInfo.plate} • Số khung: ${bikeInfo.chassis}`;
+    if (bikeOdoEl) {
+      const infoParts = [`ODO Hiện tại: ${currentOdo.toLocaleString('vi-VN')} km`];
+      if (plate) infoParts.push(`BS: ${plate}`);
+      if (chassis) infoParts.push(`Số khung: ${chassis}`);
+      bikeOdoEl.innerText = infoParts.join(' • ');
+    }
 
     if (!container) return;
 

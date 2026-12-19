@@ -92,9 +92,11 @@ class Storage {
       settings: {
         munBreed: "Mèo Cưng",
         bongBreed: "Mèo Cưng",
-        nmaxPlate: "50AD-539.09",
+        nmaxPlate: "",
+        nmaxChassis: "",
         nmaxOdo: 0,
-        grandePlate: "50N2-461.30",
+        grandePlate: "",
+        grandeChassis: "",
         grandeOdo: 0,
         categories: {
           todo: (typeof CONFIG !== 'undefined' && CONFIG.CATEGORIES?.TODO) ? [...CONFIG.CATEGORIES.TODO] : ['Việc nhà', 'Mun & Bông', 'Xe Máy', 'Sức Khỏe', 'Đầu tư', 'Khác'],

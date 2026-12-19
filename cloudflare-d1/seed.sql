@@ -4,7 +4,7 @@ INSERT OR REPLACE INTO app_state (id, usd_rate, settings_json, updated_by)
 VALUES (
     'duospace_global_state',
     25400,
-    '{"munBreed":"Mèo Cưng","bongBreed":"Mèo Cưng","nmaxPlate":"50AD-539.09","nmaxOdo":14850,"grandePlate":"50N2-461.30","grandeOdo":8200}',
+    '{"munBreed":"Mèo Cưng","bongBreed":"Mèo Cưng","nmaxPlate":"","nmaxChassis":"","nmaxOdo":14850,"grandePlate":"","grandeChassis":"","grandeOdo":8200}',
     'Đ'
 );
 

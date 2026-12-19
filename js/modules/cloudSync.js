@@ -178,7 +178,6 @@ class CloudSync {
     if (this.localVersion <= 0) return false;
     try {
       const checkHeaders = { 'Authorization': `Bearer ${idToken}` };
-      if (CONFIG.D1_APP_SECRET) checkHeaders['X-App-Secret'] = CONFIG.D1_APP_SECRET;
       const checkRes = await fetch(`${this.apiUrl}/api/sync/check?v=${this.localVersion}`, {
         method: 'GET',
         headers: checkHeaders
@@ -262,7 +261,6 @@ class CloudSync {
           'Authorization': `Bearer ${idToken}`
         };
         if (this.cachedEtag) checkHeaders['If-None-Match'] = this.cachedEtag;
-        if (CONFIG.D1_APP_SECRET) checkHeaders['X-App-Secret'] = CONFIG.D1_APP_SECRET;
 
         const checkRes = await fetch(`${this.apiUrl}/api/sync/check?v=${this.localVersion}`, {
           method: 'GET',
@@ -295,7 +293,6 @@ class CloudSync {
         'Authorization': `Bearer ${idToken}`
       };
       if (this.cachedEtag && !forceFullPull) headers['If-None-Match'] = this.cachedEtag;
-      if (CONFIG.D1_APP_SECRET) headers['X-App-Secret'] = CONFIG.D1_APP_SECRET;
 
       const res = await fetch(`${this.apiUrl}/api/sync`, {
         method: 'GET',
@@ -424,7 +421,6 @@ class CloudSync {
         'X-Base-Version': String(this.localVersion || 0),
         'Authorization': `Bearer ${idToken}`
       };
-      if (CONFIG.D1_APP_SECRET) headers['X-App-Secret'] = CONFIG.D1_APP_SECRET;
 
       const isPageHidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
       const res = await fetch(`${this.apiUrl}/api/sync`, {

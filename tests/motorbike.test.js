@@ -160,3 +160,38 @@ test('syncWearTodos auto-adds high-priority todo at >=90% wear (NMAX->Đ, Grande
   assert.equal(nmaxOilTodo.done, true, 'NMAX engine oil todo should auto-complete after maintenance');
   assert.equal(grandeOilTodo.done, false, 'Grande engine oil todo should remain incomplete');
 });
+
+test('saveBikeInfo and loadBikeInfoToForm persist plate, chassis, and ODO in settings', () => {
+  const { app, moto, elements } = setupMotorbike();
+  app.data.settings = {
+    nmaxOdo: 14850,
+    grandeOdo: 8200,
+    nmaxPlate: 'TEST-01',
+    nmaxChassis: 'VIN-01',
+    grandePlate: '',
+    grandeChassis: ''
+  };
+  for (const id of ['bikeNmaxPlate', 'bikeNmaxChassis', 'bikeNmaxOdo', 'bikeGrandePlate', 'bikeGrandeChassis', 'bikeGrandeOdo']) {
+    elements[id] = createMockElement(id);
+  }
+
+  moto.loadBikeInfoToForm();
+  assert.equal(elements.bikeNmaxPlate.value, 'TEST-01');
+  assert.equal(elements.bikeNmaxChassis.value, 'VIN-01');
+  assert.equal(elements.bikeGrandePlate.value, '');
+
+  elements.bikeNmaxPlate.value = ' 59A1-123.45 ';
+  elements.bikeNmaxChassis.value = ' CHASSIS-NMAX ';
+  elements.bikeNmaxOdo.value = '15.000';
+  elements.bikeGrandePlate.value = ' 59B2-678.90 ';
+  elements.bikeGrandeChassis.value = ' CHASSIS-GRANDE ';
+  elements.bikeGrandeOdo.value = '8.500';
+
+  moto.saveBikeInfo();
+  assert.equal(app.data.settings.nmaxPlate, '59A1-123.45');
+  assert.equal(app.data.settings.nmaxChassis, 'CHASSIS-NMAX');
+  assert.equal(app.data.settings.nmaxOdo, 15000);
+  assert.equal(app.data.settings.grandePlate, '59B2-678.90');
+  assert.equal(app.data.settings.grandeChassis, 'CHASSIS-GRANDE');
+  assert.equal(app.data.settings.grandeOdo, 8500);
+});
