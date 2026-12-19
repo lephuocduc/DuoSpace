@@ -180,8 +180,8 @@ class CalendarModule {
     Utils.notify('Đã lưu sự kiện!');
   }
   
-  deleteEvent(id) {
-    if (!confirm('Xóa sự kiện này?')) return;
+  async deleteEvent(id) {
+    if (!(await Utils.confirm('Xóa sự kiện này?', { title: 'Xóa sự kiện', okText: 'Xóa', danger: true }))) return;
     this.app.data.events = (this.app.data.events || []).filter(e => e.id !== id);
     this.app.save();
     this.render();
@@ -189,12 +189,12 @@ class CalendarModule {
     Utils.notify('Đã xóa!');
   }
   
-  payBill(id) {
+  async payBill(id) {
     const ev = (this.app.data.events || []).find(e => e.id === id);
     if (!ev) return;
 
     const amountText = ev.amount ? ` (${Utils.formatCurrency(ev.amount)})` : '';
-    if (!confirm(`Xác nhận đã đóng hóa đơn "${ev.title}"${amountText}?`)) return;
+    if (!(await Utils.confirm(`Xác nhận đã đóng hóa đơn "${ev.title}"${amountText}?`, { title: 'Xác nhận đóng hóa đơn', okText: 'Đã đóng' }))) return;
 
     // Remove the bill from calendar
     this.app.data.events = this.app.data.events.filter(e => e.id !== id);

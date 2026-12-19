@@ -87,7 +87,7 @@ class AuthModule {
     // Kiểm tra nếu người dùng đang mở app bằng file:/// (gây chặn popup của Firebase)
     if (window.location.protocol === 'file:') {
       const msg = 'LƯU Ý: Firebase Google Auth không hỗ trợ mở trực tiếp bằng đường dẫn file:///. Bạn vui lòng mở file index.html qua Live Server (VS Code) hoặc chạy "npx serve ." trên terminal để truy cập qua http://localhost!';
-      alert(msg);
+      if (typeof Utils !== 'undefined' && Utils.notify) Utils.notify(msg, 'error');
       this.showAuthError(msg);
       return;
     }

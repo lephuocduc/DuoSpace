@@ -53,7 +53,7 @@ class MotorbikeModule {
     this.syncWearTodos(['NMAX', 'Grande'], { saveAndRender: false });
     this.app.save();
     this.app.render();
-    alert('Đã cập nhật thông tin xe.');
+    Utils.notify('Đã cập nhật thông tin xe.', 'success');
   }
 
   toggleForm() {
@@ -98,7 +98,7 @@ class MotorbikeModule {
     const date = document.getElementById('maintDate').value;
 
     if (!title || isNaN(odo) || !date || (rawCost !== '' && (isNaN(cost) || cost < 0))) {
-      return alert('Vui lòng chọn ít nhất 1 hạng mục bảo dưỡng, nhập Số ODO và Ngày làm!');
+      return Utils.notify('Vui lòng chọn ít nhất 1 hạng mục bảo dưỡng, nhập Số ODO và Ngày làm!', 'error');
     }
 
     if (!this.app.data.bikeMaintenances) this.app.data.bikeMaintenances = [];
@@ -124,10 +124,10 @@ class MotorbikeModule {
     this.toggleForm();
   }
 
-  deleteBikeMaintenance(idx) {
+  async deleteBikeMaintenance(idx) {
     if (this.app.data.bikeMaintenances && this.app.data.bikeMaintenances[idx]) {
       const item = this.app.data.bikeMaintenances[idx];
-      if (!confirm(`Xóa lịch sử bảo dưỡng “${item.title}” của ${item.bike}?`)) return;
+      if (!(await Utils.confirm(`Xóa lịch sử bảo dưỡng “${item.title}” của ${item.bike}?`, { title: 'Xóa lịch sử bảo dưỡng', okText: 'Xóa', danger: true }))) return;
       this.app.data.bikeMaintenances.splice(idx, 1);
       // Nếu có bản ghi cũ từng liên kết khoản chi, cũng dọn sạch
       if (item.expenseId) {

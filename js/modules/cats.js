@@ -23,7 +23,7 @@ class CatsModule {
     const val = parseFloat(document.getElementById('weightVal').value);
     const date = document.getElementById('weightDate').value;
 
-    if (!val || !date) return alert('Vui lòng nhập đủ cân nặng và ngày cân!');
+    if (!val || !date) return Utils.notify('Vui lòng nhập đủ cân nặng và ngày cân!', 'error');
 
     if (!this.app.data.catWeights) this.app.data.catWeights = [];
 
@@ -62,10 +62,10 @@ class CatsModule {
     }
   }
 
-  deleteWeightItem(idx) {
+  async deleteWeightItem(idx) {
     if (this.app.data.catWeights && this.app.data.catWeights[idx]) {
       const item = this.app.data.catWeights[idx];
-      if (!confirm(`Xóa dữ liệu cân nặng ngày ${item.date}?`)) return;
+      if (!(await Utils.confirm(`Xóa dữ liệu cân nặng ngày ${item.date}?`, { title: 'Xóa cân nặng', okText: 'Xóa', danger: true }))) return;
       this.app.data.catWeights.splice(idx, 1);
       this.app.log?.system('Xóa cân nặng mèo', `${item.date} · Mun ${item.mun} kg · Bông ${item.bong} kg`);
       this.app.save();

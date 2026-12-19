@@ -32,12 +32,111 @@ const Utils = {
     if (mainContainer) mainContainer.classList.remove('scroll-locked');
   },
   notify(message, type = 'success') {
-    const toast = document.getElementById('appToast');
-    if (!toast) return alert(message);
+    const toast = typeof document !== 'undefined' ? document.getElementById('appToast') : null;
+    if (!toast) {
+      if (type === 'error') console.warn('[DuoSpace]', message);
+      return;
+    }
     toast.textContent = message;
     toast.className = `fixed left-1/2 -translate-x-1/2 bottom-20 z-[60] max-w-[90%] rounded-xl px-4 py-3 text-sm font-medium shadow-lg ${type === 'error' ? 'bg-rose-600 text-white' : 'bg-emerald-600 text-white'}`;
     clearTimeout(this.toastTimer);
     this.toastTimer = setTimeout(() => toast.classList.add('hidden'), 4500);
+  },
+  _openDialog({ mode = 'confirm', title = 'Xác nhận', message = '', defaultValue = '', okText = 'Đồng ý', cancelText = 'Hủy', danger = false } = {}) {
+    const modal = typeof document !== 'undefined' ? document.getElementById('appDialogModal') : null;
+    if (!modal) {
+      if (mode === 'prompt') {
+        return Promise.resolve(typeof prompt === 'function' ? prompt(message, defaultValue) : defaultValue);
+      }
+      return Promise.resolve(typeof confirm === 'function' ? confirm(message) : true);
+    }
+
+    const titleEl = document.getElementById('appDialogTitle');
+    const msgEl = document.getElementById('appDialogMessage');
+    const inputWrap = document.getElementById('appDialogInputWrap');
+    const inputEl = document.getElementById('appDialogInput');
+    const okBtn = document.getElementById('appDialogOkBtn');
+    const cancelBtn = document.getElementById('appDialogCancelBtn');
+    const iconWrap = document.getElementById('appDialogIconWrap');
+    const iconEl = document.getElementById('appDialogIcon');
+
+    if (titleEl) titleEl.textContent = title;
+    if (msgEl) msgEl.textContent = message;
+    if (okBtn) {
+      okBtn.textContent = okText;
+      okBtn.className = danger
+        ? 'px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-semibold rounded-xl text-xs shadow-sm transition-colors'
+        : 'px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl text-xs shadow-sm transition-colors';
+    }
+    if (cancelBtn) cancelBtn.textContent = cancelText;
+    if (iconWrap) {
+      iconWrap.className = danger
+        ? 'w-10 h-10 rounded-xl bg-rose-100 dark:bg-rose-900/40 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0'
+        : 'w-10 h-10 rounded-xl bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0';
+    }
+    if (iconEl) {
+      iconEl.className = danger
+        ? 'fa-solid fa-triangle-exclamation text-base'
+        : (mode === 'prompt' ? 'fa-solid fa-pen-to-square text-base' : 'fa-solid fa-circle-question text-base');
+    }
+    if (inputWrap) inputWrap.classList.toggle('hidden', mode !== 'prompt');
+    if (inputEl) inputEl.value = mode === 'prompt' ? String(defaultValue ?? '') : '';
+
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+    this.lockScroll();
+
+    return new Promise((resolve) => {
+      let settled = false;
+      let focusTimer = null;
+      const cleanup = (result) => {
+        if (settled) return;
+        settled = true;
+        if (focusTimer) clearTimeout(focusTimer);
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+        modal.onclick = null;
+        if (okBtn) okBtn.onclick = null;
+        if (cancelBtn) cancelBtn.onclick = null;
+        if (inputEl) inputEl.onkeydown = null;
+        if (typeof document.removeEventListener === 'function') {
+          document.removeEventListener('keydown', onKeyDown);
+        }
+        this.unlockScroll();
+        resolve(result);
+      };
+
+      const onKeyDown = (e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          cleanup(mode === 'prompt' ? null : false);
+        }
+      };
+
+      if (typeof document.addEventListener === 'function') {
+        document.addEventListener('keydown', onKeyDown);
+      }
+      modal.onclick = () => cleanup(mode === 'prompt' ? null : false);
+      if (cancelBtn) cancelBtn.onclick = () => cleanup(mode === 'prompt' ? null : false);
+      if (okBtn) okBtn.onclick = () => cleanup(mode === 'prompt' ? (inputEl ? inputEl.value : '') : true);
+      if (mode === 'prompt' && inputEl) {
+        inputEl.onkeydown = (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            cleanup(inputEl.value);
+          }
+        };
+        focusTimer = setTimeout(() => { inputEl.focus?.(); inputEl.select?.(); }, 30);
+      } else if (okBtn) {
+        focusTimer = setTimeout(() => okBtn.focus?.(), 30);
+      }
+    });
+  },
+  confirm(message, options = {}) {
+    return this._openDialog({ mode: 'confirm', message, ...options });
+  },
+  prompt(message, defaultValue = '', options = {}) {
+    return this._openDialog({ mode: 'prompt', title: 'Nhập thông tin', message, defaultValue, okText: 'Lưu', ...options });
   },
   /**
    * Format number as Vietnamese Currency (đ)

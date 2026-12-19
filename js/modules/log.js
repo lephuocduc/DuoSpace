@@ -33,7 +33,7 @@ class LogModule {
       if (typeof Utils !== 'undefined' && Utils.notify) {
         Utils.notify('Chưa có nhật ký nào để xuất!', 'info');
       } else {
-        alert('Chưa có nhật ký nào để xuất!');
+        Utils.notify('Chưa có nhật ký nào để xuất!', 'error');
       }
       return;
     }

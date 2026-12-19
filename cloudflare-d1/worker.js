@@ -5,12 +5,67 @@
  */
 import { sendWebPush, buildDueTodosNotification } from "./webPush.js";
 
-const CORS_HEADERS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-User-Code, X-App-Secret, X-Base-Version, X-Shortcut-Key, If-None-Match, If-Modified-Since",
-  "Access-Control-Expose-Headers": "ETag, X-Data-Version, X-Updated-At"
-};
+const ALLOWED_CORS_ORIGIN_PATTERNS = [
+  /^https:\/\/lephuocduc\.github\.io$/i,
+  /^http:\/\/localhost(?::\d+)?$/i,
+  /^http:\/\/127\.0\.0\.1(?::\d+)?$/i
+];
+
+export function isAllowedCorsOrigin(origin) {
+  if (!origin) return false;
+  return ALLOWED_CORS_ORIGIN_PATTERNS.some((re) => re.test(String(origin).trim()));
+}
+
+export function getCorsHeaders(request) {
+  const origin = request?.headers?.get("Origin") || "";
+  const headers = {
+    "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-User-Code, X-App-Secret, X-Base-Version, X-Shortcut-Key, If-None-Match, If-Modified-Since",
+    "Access-Control-Expose-Headers": "ETag, X-Data-Version, X-Updated-At",
+    "Vary": "Origin"
+  };
+  if (isAllowedCorsOrigin(origin)) {
+    headers["Access-Control-Allow-Origin"] = origin;
+  }
+  return headers;
+}
+
+const ALLOWED_SYNC_TABLES = new Set([
+  "todos",
+  "investments",
+  "bike_maintenances",
+  "health_logs",
+  "shopping_list",
+  "events",
+  "notes"
+]);
+
+/**
+ * Chỉ xóa các bản ghi thực sự bị xóa khỏi bảng thay vì DELETE FROM toàn bảng,
+ * giúp tiết kiệm tối đa hạn mức rows written trên Cloudflare D1.
+ */
+export async function appendDeleteRemovedStatements(statements, db, tableName, incomingIds, allowEmpty = false) {
+  if (!ALLOWED_SYNC_TABLES.has(tableName)) return;
+  const idList = [...new Set((incomingIds || []).filter(Boolean))];
+  if (idList.length === 0) {
+    if (allowEmpty === true) {
+      statements.push(db.prepare(`DELETE FROM ${tableName}`));
+    }
+    return;
+  }
+  if (idList.length <= 90) {
+    const placeholders = idList.map(() => "?").join(", ");
+    statements.push(db.prepare(`DELETE FROM ${tableName} WHERE id NOT IN (${placeholders})`).bind(...idList));
+    return;
+  }
+  const existingRes = await db.prepare(`SELECT id FROM ${tableName}`).all();
+  const keepSet = new Set(idList);
+  for (const row of (existingRes?.results || [])) {
+    if (row.id && !keepSet.has(row.id)) {
+      statements.push(db.prepare(`DELETE FROM ${tableName} WHERE id = ?`).bind(row.id));
+    }
+  }
+}
 
 export const DEFAULT_SHORTCUT_NOTE_TITLE = "Ghi Chú Chung";
 export const DEFAULT_SHORTCUT_NOTE_ID = "note-shortcut-ghi-chu-chung";
@@ -309,7 +364,6 @@ function jsonResponse(data, status = 200, customHeaders = {}) {
     status,
     headers: {
       "Content-Type": "application/json",
-      ...CORS_HEADERS,
       ...customHeaders
     }
   });
@@ -436,8 +490,16 @@ async function authenticateRequest(request, env) {
 
 export default {
   async fetch(request, env) {
+    const corsHeaders = getCorsHeaders(request);
+    const reply = (data, status = 200, customHeaders = {}) =>
+      jsonResponse(data, status, { ...corsHeaders, ...customHeaders });
+
     if (request.method === "OPTIONS") {
-      return new Response(null, { headers: CORS_HEADERS });
+      const origin = request.headers.get("Origin");
+      if (origin && !isAllowedCorsOrigin(origin)) {
+        return new Response(null, { status: 403, headers: corsHeaders });
+      }
+      return new Response(null, { status: 204, headers: corsHeaders });
     }
 
     const url = new URL(request.url);
@@ -447,17 +509,17 @@ export default {
     if (request.method === "GET" && path === "/api/prices/silver") {
       const data = await fetchLiveVnSilverPrice();
       if (!data) {
-        return jsonResponse({ success: false, error: "Không thể lấy giá bạc trong nước lúc này" }, 502);
+        return reply({ success: false, error: "Không thể lấy giá bạc trong nước lúc này" }, 502);
       }
-      return jsonResponse(data, 200, { "Cache-Control": "public, max-age=300" });
+      return reply(data, 200, { "Cache-Control": "public, max-age=300" });
     }
 
     // Public read-only endpoint: Lấy VAPID Public Key cho Web Push
     if (request.method === "GET" && path === "/api/push/vapid-public-key") {
       if (!env.VAPID_PUBLIC_KEY) {
-        return jsonResponse({ success: false, error: "Web Push chưa được cấu hình VAPID_PUBLIC_KEY" }, 503);
+        return reply({ success: false, error: "Web Push chưa được cấu hình VAPID_PUBLIC_KEY" }, 503);
       }
-      return jsonResponse({ success: true, publicKey: env.VAPID_PUBLIC_KEY }, 200, { "Cache-Control": "public, max-age=3600" });
+      return reply({ success: true, publicKey: env.VAPID_PUBLIC_KEY }, 200, { "Cache-Control": "public, max-age=3600" });
     }
 
     // Apple Shortcut endpoint: Ghi nhanh vào sổ tay "Ghi Chú Chung" (bảo vệ bằng X-Shortcut-Key)
@@ -466,24 +528,24 @@ export default {
       try {
         body = await request.json();
       } catch (_) {
-        return jsonResponse({ success: false, error: "Body JSON không hợp lệ" }, 400);
+        return reply({ success: false, error: "Body JSON không hợp lệ" }, 400);
       }
 
       const keyCheck = verifyShortcutKey(request, env, body?.key);
       if (!keyCheck.ok) {
-        return jsonResponse({ success: false, error: keyCheck.error }, keyCheck.status);
+        return reply({ success: false, error: keyCheck.error }, keyCheck.status);
       }
 
       const rawNote = body?.note ?? body?.text ?? body?.content ?? "";
       const line = formatShortcutNoteLine(rawNote);
       if (!line) {
-        return jsonResponse({ success: false, error: "Thiếu nội dung ghi chú (trường 'note')" }, 400);
+        return reply({ success: false, error: "Thiếu nội dung ghi chú (trường 'note')" }, 400);
       }
 
       const targetTitle = String(body?.title || DEFAULT_SHORTCUT_NOTE_TITLE).trim() || DEFAULT_SHORTCUT_NOTE_TITLE;
       const db = env.DB || env.duospace_db;
       if (!db) {
-        return jsonResponse({ success: false, error: "D1 database binding 'DB' hoặc 'duospace_db' is missing" }, 500);
+        return reply({ success: false, error: "D1 database binding 'DB' hoặc 'duospace_db' is missing" }, 500);
       }
 
       try {
@@ -542,7 +604,7 @@ export default {
 
         await db.batch(statements);
 
-        return jsonResponse({
+        return reply({
           success: true,
           noteId,
           title: matchedNote ? matchedNote.title : targetTitle,
@@ -550,20 +612,20 @@ export default {
           created: !matchedNote
         }, 200);
       } catch (err) {
-        return jsonResponse({ success: false, error: err.message || String(err) }, 500);
+        return reply({ success: false, error: err.message || String(err) }, 500);
       }
     }
 
     // Xác thực Google Firebase Auth Token (Chỉ Đức & Sương)
     const authResult = await authenticateRequest(request, env);
     if (!authResult.ok) {
-      return jsonResponse({ error: authResult.error }, authResult.status);
+      return reply({ error: authResult.error }, authResult.status);
     }
 
     const db = env.DB || env.duospace_db; // Binding Cloudflare D1
 
     if (!db) {
-      return jsonResponse({ error: "D1 database binding 'DB' hoặc 'duospace_db' is missing" }, 500);
+      return reply({ error: "D1 database binding 'DB' hoặc 'duospace_db' is missing" }, 500);
     }
 
     try {
@@ -581,7 +643,7 @@ export default {
           return new Response(null, {
             status: 304,
             headers: {
-              ...CORS_HEADERS,
+              ...corsHeaders,
               "ETag": currentEtag,
               "X-Data-Version": String(currentVersion),
               "X-Updated-At": appState?.updated_at || ""
@@ -590,7 +652,7 @@ export default {
         }
 
         const isChanged = !appState || (clientVersion !== currentVersion);
-        return jsonResponse({
+        return reply({
           success: true,
           changed: isChanged,
           version: currentVersion,
@@ -616,7 +678,7 @@ export default {
           return new Response(null, {
             status: 304,
             headers: {
-              ...CORS_HEADERS,
+              ...corsHeaders,
               "ETag": currentEtag,
               "X-Data-Version": String(currentVersion),
               "X-Updated-At": stateCheck?.updated_at || ""
@@ -648,7 +710,7 @@ export default {
           db.prepare("SELECT * FROM monthly_budgets").all(),
           db.prepare("SELECT date, mun, bong FROM cat_weights ORDER BY date ASC").all(),
           db.prepare("SELECT * FROM bike_maintenances ORDER BY date DESC").all(),
-          db.prepare("SELECT * FROM system_logs ORDER BY date DESC").all(),
+          db.prepare("SELECT * FROM system_logs ORDER BY date DESC LIMIT 250").all(),
           db.prepare("SELECT * FROM health_logs ORDER BY date DESC").all(),
           db.prepare("SELECT * FROM savings_goals").all(),
           db.prepare("SELECT * FROM shopping_list ORDER BY created_at ASC").all(),
@@ -701,7 +763,7 @@ export default {
         const dataVersion = appState ? (appState.version || 1) : 1;
         const responseEtag = `W/"${dataVersion}-${appState?.checksum || 'v1'}"`;
 
-        return jsonResponse({
+        return reply({
           success: true,
           version: dataVersion,
           data: {
@@ -800,7 +862,7 @@ export default {
         const serverVersion = currentState ? (currentState.version || 0) : 0;
         const versionCheck = checkSyncVersionConflict(serverVersion, payload, request.headers.get("X-Base-Version"));
         if (!versionCheck.ok) {
-          return jsonResponse({
+          return reply({
             success: false,
             conflict: true,
             reason: versionCheck.reason,
@@ -844,31 +906,47 @@ export default {
           )
         );
 
-        // Sync Todos (đồng bộ cả thao tác xóa, chống client rỗng ghi đè xóa sạch)
+        // Sync Todos (chỉ xóa bản ghi bị xóa & chỉ update bản ghi thay đổi để tiết kiệm D1 writes)
         if (Array.isArray(payload.todos)) {
-          if (payload.todos.length > 0 || payload.allowEmptyTodos === true) {
-            statements.push(db.prepare("DELETE FROM todos"));
-          }
-          for (const item of payload.todos) {
-            const id = item.id || `todo-${Math.random().toString(36).substr(2, 9)}`;
-            const createdAt = item.createdAt || item.date || new Date().toISOString();
+          const todoRows = payload.todos.map((item) => ({
+            id: item.id || `todo-${Math.random().toString(36).substr(2, 9)}`,
+            title: item.title || "",
+            category: item.category || "Khác",
+            user: item.user || "Đ",
+            priority: item.priority || "medium",
+            notes: item.notes || "",
+            done: item.done ? 1 : 0,
+            startDate: item.startDate || null,
+            dueDate: item.dueDate || null,
+            date: item.date || new Date().toISOString(),
+            createdAt: item.createdAt || item.date || new Date().toISOString()
+          }));
+          await appendDeleteRemovedStatements(statements, db, "todos", todoRows.map(r => r.id), payload.allowEmptyTodos === true);
+          for (const r of todoRows) {
             statements.push(
               db.prepare(`
-                INSERT OR REPLACE INTO todos (id, title, category, user, priority, notes, done, start_date, due_date, date, created_at)
+                INSERT INTO todos (id, title, category, user, priority, notes, done, start_date, due_date, date, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-              `).bind(
-                id,
-                item.title || "",
-                item.category || "Khác",
-                item.user || "Đ",
-                item.priority || "medium",
-                item.notes || "",
-                item.done ? 1 : 0,
-                item.startDate || null,
-                item.dueDate || null,
-                item.date || new Date().toISOString(),
-                createdAt
-              )
+                ON CONFLICT(id) DO UPDATE SET
+                  title = excluded.title,
+                  category = excluded.category,
+                  user = excluded.user,
+                  priority = excluded.priority,
+                  notes = excluded.notes,
+                  done = excluded.done,
+                  start_date = excluded.start_date,
+                  due_date = excluded.due_date,
+                  date = excluded.date
+                WHERE todos.title IS NOT excluded.title
+                   OR todos.category IS NOT excluded.category
+                   OR todos.user IS NOT excluded.user
+                   OR todos.priority IS NOT excluded.priority
+                   OR todos.notes IS NOT excluded.notes
+                   OR todos.done IS NOT excluded.done
+                   OR todos.start_date IS NOT excluded.start_date
+                   OR todos.due_date IS NOT excluded.due_date
+                   OR todos.date IS NOT excluded.date
+              `).bind(r.id, r.title, r.category, r.user, r.priority, r.notes, r.done, r.startDate, r.dueDate, r.date, r.createdAt)
             );
           }
         }
@@ -897,7 +975,7 @@ export default {
           }
         }
 
-        // Sync Investments (chống trùng lặp theo tên & bảo vệ không bị client rỗng ghi đè xóa sạch)
+        // Sync Investments (chống trùng lặp theo tên, chỉ xóa/ghi bản ghi thay đổi để tiết kiệm D1 writes)
         if (Array.isArray(payload.investments)) {
           const uniqueInvestments = new Map();
           for (const inv of payload.investments) {
@@ -905,29 +983,51 @@ export default {
             if (!key) continue;
             uniqueInvestments.set(key, inv);
           }
-          // Chỉ xóa toàn bộ bảng investments khi payload có dữ liệu thật hoặc client chủ động xóa hết (allowEmptyInvestments)
-          if (uniqueInvestments.size > 0 || payload.allowEmptyInvestments === true) {
-            statements.push(db.prepare("DELETE FROM investments"));
-          }
+          const invRows = [];
           for (const [key, inv] of uniqueInvestments.entries()) {
-            const id = inv.id || `inv-${key.replace(/[^a-z0-9]+/g, '-')}`;
+            invRows.push({
+              id: inv.id || `inv-${key.replace(/[^a-z0-9]+/g, '-')}`,
+              name: inv.name || "",
+              type: inv.type || "",
+              quantity: inv.quantity || 0,
+              buyPrice: inv.buyPrice || 0,
+              currentPrice: inv.currentPrice || 0,
+              isUsd: inv.isUsd ? 1 : 0,
+              targetWeight: inv.targetWeight || 0,
+              notes: inv.notes || "",
+              purchasesJson: JSON.stringify(inv.purchases || []),
+              priceSourceJson: JSON.stringify(inv.priceSource || null)
+            });
+          }
+          await appendDeleteRemovedStatements(statements, db, "investments", invRows.map(r => r.id), payload.allowEmptyInvestments === true);
+          for (const r of invRows) {
             statements.push(
               db.prepare(`
-                INSERT OR REPLACE INTO investments (id, name, type, quantity, buy_price, current_price, is_usd, target_weight, notes, purchases_json, price_source_json, updated_at)
+                INSERT INTO investments (id, name, type, quantity, buy_price, current_price, is_usd, target_weight, notes, purchases_json, price_source_json, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-              `).bind(
-                id,
-                inv.name || "",
-                inv.type || "",
-                inv.quantity || 0,
-                inv.buyPrice || 0,
-                inv.currentPrice || 0,
-                inv.isUsd ? 1 : 0,
-                inv.targetWeight || 0,
-                inv.notes || "",
-                JSON.stringify(inv.purchases || []),
-                JSON.stringify(inv.priceSource || null)
-              )
+                ON CONFLICT(id) DO UPDATE SET
+                  name = excluded.name,
+                  type = excluded.type,
+                  quantity = excluded.quantity,
+                  buy_price = excluded.buy_price,
+                  current_price = excluded.current_price,
+                  is_usd = excluded.is_usd,
+                  target_weight = excluded.target_weight,
+                  notes = excluded.notes,
+                  purchases_json = excluded.purchases_json,
+                  price_source_json = excluded.price_source_json,
+                  updated_at = CURRENT_TIMESTAMP
+                WHERE investments.name IS NOT excluded.name
+                   OR investments.type IS NOT excluded.type
+                   OR investments.quantity IS NOT excluded.quantity
+                   OR investments.buy_price IS NOT excluded.buy_price
+                   OR investments.current_price IS NOT excluded.current_price
+                   OR investments.is_usd IS NOT excluded.is_usd
+                   OR investments.target_weight IS NOT excluded.target_weight
+                   OR investments.notes IS NOT excluded.notes
+                   OR investments.purchases_json IS NOT excluded.purchases_json
+                   OR investments.price_source_json IS NOT excluded.price_source_json
+              `).bind(r.id, r.name, r.type, r.quantity, r.buyPrice, r.currentPrice, r.isUsd, r.targetWeight, r.notes, r.purchasesJson, r.priceSourceJson)
             );
           }
         }
@@ -974,50 +1074,81 @@ export default {
           }
         }
 
-        // Sync Bike Maintenances (đồng bộ cả thao tác xóa, chống client rỗng ghi đè)
+        // Sync Bike Maintenances (chỉ xóa/ghi bản ghi thay đổi)
         if (Array.isArray(payload.bikeMaintenances)) {
-          if (payload.bikeMaintenances.length > 0 || payload.allowEmptyBikeMaintenances === true) {
-            statements.push(db.prepare("DELETE FROM bike_maintenances"));
-          }
-          for (const bm of payload.bikeMaintenances) {
-            const id = bm.id || `bike-${Math.random().toString(36).substr(2, 9)}`;
+          const bikeRows = payload.bikeMaintenances.map((bm) => ({
+            id: bm.id || `bike-${Math.random().toString(36).substr(2, 9)}`,
+            bike: bm.bike || "NMAX",
+            title: bm.title || "",
+            odo: bm.odo || 0,
+            cost: bm.cost || 0,
+            date: bm.date || "",
+            notes: bm.notes || ""
+          }));
+          await appendDeleteRemovedStatements(statements, db, "bike_maintenances", bikeRows.map(r => r.id), payload.allowEmptyBikeMaintenances === true);
+          for (const r of bikeRows) {
             statements.push(
               db.prepare(`
-                INSERT OR REPLACE INTO bike_maintenances (id, bike, title, odo, cost, date, notes)
+                INSERT INTO bike_maintenances (id, bike, title, odo, cost, date, notes)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
-              `).bind(id, bm.bike || "NMAX", bm.title || "", bm.odo || 0, bm.cost || 0, bm.date || "", bm.notes || "")
+                ON CONFLICT(id) DO UPDATE SET
+                  bike = excluded.bike,
+                  title = excluded.title,
+                  odo = excluded.odo,
+                  cost = excluded.cost,
+                  date = excluded.date,
+                  notes = excluded.notes
+                WHERE bike_maintenances.bike IS NOT excluded.bike
+                   OR bike_maintenances.title IS NOT excluded.title
+                   OR bike_maintenances.odo IS NOT excluded.odo
+                   OR bike_maintenances.cost IS NOT excluded.cost
+                   OR bike_maintenances.date IS NOT excluded.date
+                   OR bike_maintenances.notes IS NOT excluded.notes
+              `).bind(r.id, r.bike, r.title, r.odo, r.cost, r.date, r.notes)
             );
           }
         }
 
-        // Sync Health Logs (đồng bộ cả thao tác xóa, chống client rỗng ghi đè)
+        // Sync Health Logs (chỉ xóa/ghi bản ghi thay đổi)
         if (Array.isArray(payload.healthLogs)) {
-          if (payload.healthLogs.length > 0 || payload.allowEmptyHealthLogs === true) {
-            statements.push(db.prepare("DELETE FROM health_logs"));
-          }
-          for (const h of payload.healthLogs) {
-            const id = h.id || `health-${Math.random().toString(36).substr(2, 9)}`;
-            const createdAt = h.createdAt || h.date || new Date().toISOString();
+          const healthRows = payload.healthLogs.map((h) => ({
+            id: h.id || `health-${Math.random().toString(36).substr(2, 9)}`,
+            user: h.user || "Đ",
+            date: h.date || new Date().toISOString().slice(0, 10),
+            weight: h.weight !== undefined && h.weight !== null ? Number(h.weight) : null,
+            height: h.height !== undefined && h.height !== null ? Number(h.height) : null,
+            waterMl: Number(h.waterMl) || 0,
+            steps: Number(h.steps) || 0,
+            notes: h.notes || "",
+            createdAt: h.createdAt || h.date || new Date().toISOString()
+          }));
+          await appendDeleteRemovedStatements(statements, db, "health_logs", healthRows.map(r => r.id), payload.allowEmptyHealthLogs === true);
+          for (const r of healthRows) {
             statements.push(
               db.prepare(`
-                INSERT OR REPLACE INTO health_logs (id, user, date, weight, height, water_ml, steps, notes, created_at)
+                INSERT INTO health_logs (id, user, date, weight, height, water_ml, steps, notes, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-              `).bind(
-                id,
-                h.user || "Đ",
-                h.date || new Date().toISOString().slice(0, 10),
-                h.weight !== undefined && h.weight !== null ? Number(h.weight) : null,
-                h.height !== undefined && h.height !== null ? Number(h.height) : null,
-                Number(h.waterMl) || 0,
-                Number(h.steps) || 0,
-                h.notes || "",
-                createdAt
-              )
+                ON CONFLICT(id) DO UPDATE SET
+                  user = excluded.user,
+                  date = excluded.date,
+                  weight = excluded.weight,
+                  height = excluded.height,
+                  water_ml = excluded.water_ml,
+                  steps = excluded.steps,
+                  notes = excluded.notes
+                WHERE health_logs.user IS NOT excluded.user
+                   OR health_logs.date IS NOT excluded.date
+                   OR health_logs.weight IS NOT excluded.weight
+                   OR health_logs.height IS NOT excluded.height
+                   OR health_logs.water_ml IS NOT excluded.water_ml
+                   OR health_logs.steps IS NOT excluded.steps
+                   OR health_logs.notes IS NOT excluded.notes
+              `).bind(r.id, r.user, r.date, r.weight, r.height, r.waterMl, r.steps, r.notes, r.createdAt)
             );
           }
         }
 
-        // Sync System Logs (chống trùng lặp theo id hoặc date+title+notes)
+        // Sync System Logs (chống trùng lặp và tự động giữ tối đa 300 log gần nhất)
         if (Array.isArray(payload.logs)) {
           const seenLogs = new Set();
           for (const l of payload.logs.slice(-200)) {
@@ -1033,6 +1164,9 @@ export default {
               `).bind(id, l.title || "", l.notes || "", l.type || "system", logDate)
             );
           }
+          statements.push(
+            db.prepare("DELETE FROM system_logs WHERE id NOT IN (SELECT id FROM system_logs ORDER BY date DESC LIMIT 300)")
+          );
         }
 
         // Sync Savings Goals
@@ -1051,57 +1185,102 @@ export default {
           }
         }
 
-        // Sync Shopping List (đồng bộ cả thao tác xóa, chống client rỗng ghi đè)
+        // Sync Shopping List (chỉ xóa/ghi bản ghi thay đổi)
         if (Array.isArray(payload.shoppingList)) {
-          if (payload.shoppingList.length > 0 || payload.allowEmptyShoppingList === true) {
-            statements.push(db.prepare("DELETE FROM shopping_list"));
-          }
-          for (const s of payload.shoppingList) {
-            const id = s.id || `shop-${Math.random().toString(36).substr(2, 9)}`;
-            const createdAt = s.createdAt || new Date().toISOString();
+          const shopRows = payload.shoppingList.map((s) => ({
+            id: s.id || `shop-${Math.random().toString(36).substr(2, 9)}`,
+            title: s.title || "",
+            done: s.done ? 1 : 0,
+            createdAt: s.createdAt || new Date().toISOString()
+          }));
+          await appendDeleteRemovedStatements(statements, db, "shopping_list", shopRows.map(r => r.id), payload.allowEmptyShoppingList === true);
+          for (const r of shopRows) {
             statements.push(
               db.prepare(`
-                INSERT OR REPLACE INTO shopping_list (id, title, done, created_at)
+                INSERT INTO shopping_list (id, title, done, created_at)
                 VALUES (?, ?, ?, ?)
-              `).bind(id, s.title || "", s.done ? 1 : 0, createdAt)
+                ON CONFLICT(id) DO UPDATE SET
+                  title = excluded.title,
+                  done = excluded.done
+                WHERE shopping_list.title IS NOT excluded.title
+                   OR shopping_list.done IS NOT excluded.done
+              `).bind(r.id, r.title, r.done, r.createdAt)
             );
           }
         }
 
-        // Sync Events (đồng bộ cả thao tác xóa, chống client rỗng ghi đè)
+        // Sync Events (chỉ xóa/ghi bản ghi thay đổi)
         if (Array.isArray(payload.events)) {
-          if (payload.events.length > 0 || payload.allowEmptyEvents === true) {
-            statements.push(db.prepare("DELETE FROM events"));
-          }
-          for (const e of payload.events) {
-            const id = e.id || `event-${Math.random().toString(36).substr(2, 9)}`;
-            const createdAt = e.createdAt || e.date || new Date().toISOString();
+          const eventRows = payload.events.map((e) => ({
+            id: e.id || `event-${Math.random().toString(36).substr(2, 9)}`,
+            title: e.title || "",
+            date: e.date || new Date().toISOString().slice(0, 10),
+            type: e.type || "event",
+            amount: e.amount || 0,
+            user: e.user || "Both",
+            notes: e.notes || "",
+            createdAt: e.createdAt || e.date || new Date().toISOString()
+          }));
+          await appendDeleteRemovedStatements(statements, db, "events", eventRows.map(r => r.id), payload.allowEmptyEvents === true);
+          for (const r of eventRows) {
             statements.push(
               db.prepare(`
-                INSERT OR REPLACE INTO events (id, title, date, type, amount, user, notes, created_at)
+                INSERT INTO events (id, title, date, type, amount, user, notes, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-              `).bind(
-                id, e.title || "", e.date || new Date().toISOString().slice(0, 10), e.type || "event", e.amount || 0, e.user || "Both", e.notes || "", createdAt
-              )
+                ON CONFLICT(id) DO UPDATE SET
+                  title = excluded.title,
+                  date = excluded.date,
+                  type = excluded.type,
+                  amount = excluded.amount,
+                  user = excluded.user,
+                  notes = excluded.notes
+                WHERE events.title IS NOT excluded.title
+                   OR events.date IS NOT excluded.date
+                   OR events.type IS NOT excluded.type
+                   OR events.amount IS NOT excluded.amount
+                   OR events.user IS NOT excluded.user
+                   OR events.notes IS NOT excluded.notes
+              `).bind(r.id, r.title, r.date, r.type, r.amount, r.user, r.notes, r.createdAt)
             );
           }
         }
 
-        // Sync Notes (đồng bộ xóa giữa các tab/thiết bị, chống client rỗng ghi đè xóa sạch)
+        // Sync Notes (chỉ xóa/ghi bản ghi thay đổi)
         if (Array.isArray(payload.notes)) {
-          if (payload.notes.length > 0 || payload.allowEmptyNotes === true) {
-            statements.push(db.prepare("DELETE FROM notes"));
-          }
-          for (const n of payload.notes) {
-            const id = n.id || `note-${Math.random().toString(36).substr(2, 9)}`;
+          const noteRows = payload.notes.map((n) => {
             const createdAt = n.createdAt || new Date().toISOString();
             const updatedAt = n.updatedAt || createdAt;
-            const sortOrderVal = (typeof n.sortOrder === "number" && Number.isFinite(n.sortOrder)) ? n.sortOrder : null;
+            return {
+              id: n.id || `note-${Math.random().toString(36).substr(2, 9)}`,
+              title: n.title || "",
+              content: n.content || "",
+              sensitive: n.sensitive ? 1 : 0,
+              pinned: n.pinned ? 1 : 0,
+              sortOrderVal: (typeof n.sortOrder === "number" && Number.isFinite(n.sortOrder)) ? n.sortOrder : null,
+              createdAt,
+              updatedAt
+            };
+          });
+          await appendDeleteRemovedStatements(statements, db, "notes", noteRows.map(r => r.id), payload.allowEmptyNotes === true);
+          for (const r of noteRows) {
             statements.push(
               db.prepare(`
-                INSERT OR REPLACE INTO notes (id, title, content, sensitive, pinned, sort_order, created_at, updated_at)
+                INSERT INTO notes (id, title, content, sensitive, pinned, sort_order, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-              `).bind(id, n.title || "", n.content || "", n.sensitive ? 1 : 0, n.pinned ? 1 : 0, sortOrderVal, createdAt, updatedAt)
+                ON CONFLICT(id) DO UPDATE SET
+                  title = excluded.title,
+                  content = excluded.content,
+                  sensitive = excluded.sensitive,
+                  pinned = excluded.pinned,
+                  sort_order = excluded.sort_order,
+                  updated_at = excluded.updated_at
+                WHERE notes.title IS NOT excluded.title
+                   OR notes.content IS NOT excluded.content
+                   OR notes.sensitive IS NOT excluded.sensitive
+                   OR notes.pinned IS NOT excluded.pinned
+                   OR notes.sort_order IS NOT excluded.sort_order
+                   OR notes.updated_at IS NOT excluded.updated_at
+              `).bind(r.id, r.title, r.content, r.sensitive, r.pinned, r.sortOrderVal, r.createdAt, r.updatedAt)
             );
           }
         }
@@ -1116,7 +1295,7 @@ export default {
         const finalVersion = updatedState ? (updatedState.version || 1) : 1;
         const finalEtag = `W/"${finalVersion}-${updatedState?.checksum || newChecksum}"`;
 
-        return jsonResponse({
+        return reply({
           success: true,
           message: "Sync successful",
           version: finalVersion,
@@ -1136,7 +1315,7 @@ export default {
         const p256dh = sub?.keys?.p256dh;
         const auth = sub?.keys?.auth;
         if (!endpoint || !p256dh || !auth) {
-          return jsonResponse({ success: false, error: "Thiếu thông tin push subscription hợp lệ" }, 400);
+          return reply({ success: false, error: "Thiếu thông tin push subscription hợp lệ" }, 400);
         }
         const email = (authResult.user?.email || "").toLowerCase();
         const userCode = email.includes("suong") ? "S" : "Đ";
@@ -1147,7 +1326,7 @@ export default {
           VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
         `).bind(endpoint, p256dh, auth, userCode, ua).run();
 
-        return jsonResponse({ success: true, userCode });
+        return reply({ success: true, userCode });
       }
 
       // 5. POST /api/push/unsubscribe: Hủy đăng ký Web Push của thiết bị
@@ -1157,13 +1336,13 @@ export default {
         if (endpoint) {
           await db.prepare("DELETE FROM push_subscriptions WHERE endpoint = ?").bind(endpoint).run();
         }
-        return jsonResponse({ success: true });
+        return reply({ success: true });
       }
 
       // 6. POST /api/push/test: Gửi thông báo thử nghiệm tới thiết bị hiện tại (hoặc tất cả thiết bị của user)
       if (request.method === "POST" && path === "/api/push/test") {
         if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_JWK) {
-          return jsonResponse({ success: false, error: "Web Push chưa được cấu hình VAPID keys trên Worker" }, 503);
+          return reply({ success: false, error: "Web Push chưa được cấu hình VAPID keys trên Worker" }, 503);
         }
         const body = await request.json().catch(() => ({}));
         const email = (authResult.user?.email || "").toLowerCase();
@@ -1173,7 +1352,7 @@ export default {
           : await db.prepare("SELECT * FROM push_subscriptions WHERE user_code = ?").bind(userCode).all();
         const subs = subsRes.results || [];
         if (subs.length === 0) {
-          return jsonResponse({ success: false, error: "Thiết bị chưa đăng ký nhận thông báo" }, 404);
+          return reply({ success: false, error: "Thiết bị chưa đăng ký nhận thông báo" }, 404);
         }
 
         const vapidConfig = {
@@ -1196,12 +1375,12 @@ export default {
             await db.prepare("DELETE FROM push_subscriptions WHERE endpoint = ?").bind(sub.endpoint).run();
           }
         }
-        return jsonResponse({ success: sent > 0, sent, total: subs.length });
+        return reply({ success: sent > 0, sent, total: subs.length });
       }
 
-      return jsonResponse({ error: "Endpoint not found" }, 404);
+      return reply({ error: "Endpoint not found" }, 404);
     } catch (error) {
-      return jsonResponse({ error: error.message || String(error) }, 500);
+      return reply({ error: error.message || String(error) }, 500);
     }
   },
 

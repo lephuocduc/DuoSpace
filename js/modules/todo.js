@@ -190,7 +190,7 @@ class TodoModule {
     const dueDate = document.getElementById('todoDueDate')?.value || null;
     const notes = Utils.sanitizeText(document.getElementById('todoNotes').value);
 
-    if (!title) return alert('Vui lòng nhập tên công việc!');
+    if (!title) return Utils.notify('Vui lòng nhập tên công việc!', 'error');
 
     const editingTodo = ModalManager.editingType === 'todo' && ModalManager.editingIndex >= 0;
     const previousTodo = editingTodo ? { ...this.app.data.todos[ModalManager.editingIndex] } : null;

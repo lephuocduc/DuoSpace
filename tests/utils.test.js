@@ -60,3 +60,33 @@ test('Utils.escapeHtml and sanitizeText neutralize HTML characters', () => {
   assert.equal(Utils.escapeHtml('<script>"test"</script>'), '&lt;script&gt;&quot;test&quot;&lt;/script&gt;');
   assert.equal(Utils.sanitizeText('  <b>Vàng</b>  '), 'bVàng/b');
 });
+
+test('Utils.confirm and Utils.prompt resolve cleanly with in-app modal', async () => {
+  const { createMockElement, createSandbox, loadScripts } = require('./helpers/loadScript');
+  const elements = {
+    appDialogModal: createMockElement('appDialogModal', { classes: ['hidden'] }),
+    appDialogTitle: createMockElement('appDialogTitle'),
+    appDialogMessage: createMockElement('appDialogMessage'),
+    appDialogInputWrap: createMockElement('appDialogInputWrap', { classes: ['hidden'] }),
+    appDialogInput: createMockElement('appDialogInput'),
+    appDialogOkBtn: createMockElement('appDialogOkBtn'),
+    appDialogCancelBtn: createMockElement('appDialogCancelBtn'),
+    appDialogIconWrap: createMockElement('appDialogIconWrap'),
+    appDialogIcon: createMockElement('appDialogIcon')
+  };
+  const ctx = createSandbox({ elements });
+  loadScripts(ctx, ['js/utils.js']);
+
+  const confirmPromise = ctx.Utils.confirm('Xóa mục này?', { title: 'Xóa', danger: true });
+  assert.equal(elements.appDialogModal.classList.contains('hidden'), false);
+  assert.equal(elements.appDialogMessage.textContent, 'Xóa mục này?');
+  elements.appDialogOkBtn.onclick();
+  assert.equal(await confirmPromise, true);
+  assert.equal(elements.appDialogModal.classList.contains('hidden'), true);
+
+  const promptPromise = ctx.Utils.prompt('Tên mới:', 'Cũ');
+  assert.equal(elements.appDialogInput.value, 'Cũ');
+  elements.appDialogInput.value = 'Mới';
+  elements.appDialogOkBtn.onclick();
+  assert.equal(await promptPromise, 'Mới');
+});

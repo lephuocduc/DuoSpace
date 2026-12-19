@@ -148,12 +148,12 @@ class HealthModule {
     const notes = Utils.sanitizeText(document.getElementById('healthNotesInput')?.value || '');
 
     if (!date) {
-      alert('Vui lòng chọn ngày ghi nhận!');
+      Utils.notify('Vui lòng chọn ngày ghi nhận!', 'error');
       return;
     }
 
     if (isNaN(weightVal) && isNaN(heightVal)) {
-      alert('Vui lòng nhập ít nhất Cân nặng hoặc Chiều cao!');
+      Utils.notify('Vui lòng nhập ít nhất Cân nặng hoặc Chiều cao!', 'error');
       return;
     }
 
@@ -193,12 +193,12 @@ class HealthModule {
     }
   }
 
-  deleteHealthLog(index) {
+  async deleteHealthLog(index) {
     const logs = this.app.data.healthLogs;
     if (!logs || !logs[index]) return;
     const item = logs[index];
     const userName = item.user === 'Đ' ? 'Phước Đức' : 'Thu Sương';
-    if (!confirm(`Xóa bản ghi sức khỏe của ${userName} ngày ${Utils.formatDate(item.date)}?`)) return;
+    if (!(await Utils.confirm(`Xóa bản ghi sức khỏe của ${userName} ngày ${Utils.formatDate(item.date)}?`, { title: 'Xóa bản ghi sức khỏe', okText: 'Xóa', danger: true }))) return;
 
     logs.splice(index, 1);
     this.app.log?.system('Xóa chỉ số sức khỏe', `Bản ghi của ${userName} ngày ${Utils.formatDate(item.date)}`);

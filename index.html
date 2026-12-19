@@ -37,7 +37,9 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"
     integrity="sha384-t1nt8BQoYMLFN5p42tRAtuAAFQaCQODekUVeKKZrEnEyp4H2R0RHFz0KWpmj7i8g"
     crossorigin="anonymous" referrerpolicy="no-referrer">
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"
+    integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4"
+    crossorigin="anonymous"></script>
   <link rel="stylesheet" href="css/custom.css?v=1.1">
 </head>
 
@@ -1840,6 +1842,38 @@
     </div>
   </div>
 
+  <!-- Reusable In-App Confirm / Prompt Dialog -->
+  <div id="appDialogModal" role="dialog" aria-modal="true"
+    class="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-[70] hidden items-center justify-center p-4">
+    <div onclick="event.stopPropagation()"
+      class="w-full max-w-sm bg-white dark:bg-slate-900 rounded-2xl p-5 shadow-2xl border border-gray-100 dark:border-slate-800 space-y-4">
+      <div class="flex items-start gap-3">
+        <div id="appDialogIconWrap"
+          class="w-10 h-10 rounded-xl bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+          <i id="appDialogIcon" class="fa-solid fa-circle-question text-base"></i>
+        </div>
+        <div class="space-y-1 flex-1 min-w-0">
+          <h4 id="appDialogTitle" class="text-sm font-bold text-gray-900 dark:text-white">Xác nhận</h4>
+          <p id="appDialogMessage" class="text-xs text-gray-600 dark:text-slate-300 leading-relaxed whitespace-pre-line"></p>
+        </div>
+      </div>
+      <div id="appDialogInputWrap" class="hidden">
+        <input type="text" id="appDialogInput"
+          class="w-full px-3 py-2 border border-gray-200 dark:border-slate-700 dark:bg-slate-800 text-gray-900 dark:text-white rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+      </div>
+      <div class="flex justify-end gap-2 pt-1">
+        <button type="button" id="appDialogCancelBtn"
+          class="px-4 py-2 bg-gray-100 hover:bg-gray-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-gray-700 dark:text-slate-300 font-semibold rounded-xl text-xs transition-colors">
+          Hủy
+        </button>
+        <button type="button" id="appDialogOkBtn"
+          class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl text-xs shadow-sm transition-colors">
+          Đồng ý
+        </button>
+      </div>
+    </div>
+  </div>
+
   <div id="appToast" role="status" aria-live="polite"
     class="fixed left-1/2 -translate-x-1/2 bottom-20 z-[60] hidden max-w-[90%] rounded-xl px-4 py-3 text-sm font-medium shadow-lg">
   </div>
@@ -1850,7 +1884,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
   <script src="js/config.js?v=3.2"></script>
   <script src="js/authConfig.js"></script>
-  <script src="js/utils.js?v=3.2"></script>
+  <script src="js/utils.js?v=3.3"></script>
   <script src="js/storage.js?v=3.5"></script>
   <script src="js/priceConfig.js?v=3.4"></script>
   <script src="js/priceUpdater.js?v=3.7"></script>
@@ -1860,19 +1894,19 @@
   <script src="js/ui/modal.js"></script>
   <script src="js/charts/weight.js?v=1.1"></script>
   <script src="js/charts/investment.js?v=3.1"></script>
-  <script src="js/modules/auth.js?v=3.3"></script>
+  <script src="js/modules/auth.js?v=3.4"></script>
   <script src="js/modules/home.js?v=3.5"></script>
-  <script src="js/modules/todo.js"></script>
-  <script src="js/modules/investment.js?v=3.16"></script>
-  <script src="js/modules/motorbike.js?v=3.10"></script>
-  <script src="js/modules/cats.js?v=1.1"></script>
-  <script src="js/modules/health.js?v=3.2"></script>
-  <script src="js/modules/settings.js?v=3.2"></script>
+  <script src="js/modules/todo.js?v=3.1"></script>
+  <script src="js/modules/investment.js?v=3.17"></script>
+  <script src="js/modules/motorbike.js?v=3.11"></script>
+  <script src="js/modules/cats.js?v=1.2"></script>
+  <script src="js/modules/health.js?v=3.3"></script>
+  <script src="js/modules/settings.js?v=3.3"></script>
   <script src="js/modules/cloudSync.js?v=3.13"></script>
-  <script src="js/modules/log.js?v=3.4"></script>
-  <script src="js/modules/shopping.js?v=1.1"></script>
-  <script src="js/modules/calendar.js?v=3.2"></script>
-  <script src="js/modules/notes.js?v=3.8"></script>
+  <script src="js/modules/log.js?v=3.5"></script>
+  <script src="js/modules/shopping.js?v=1.2"></script>
+  <script src="js/modules/calendar.js?v=3.3"></script>
+  <script src="js/modules/notes.js?v=3.9"></script>
   <script src="js/modules/pushNotifications.js?v=1.0"></script>
   <script src="js/main.js?v=3.10"></script>
 </body>

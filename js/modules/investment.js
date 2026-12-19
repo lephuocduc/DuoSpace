@@ -208,7 +208,7 @@ class InvestmentModule {
     const purchaseDate = document.getElementById('investPurchaseDate')?.value || new Date().toISOString().split('T')[0];
 
     if (!name || isNaN(quantity) || isNaN(buyPrice) || quantity <= 0 || buyPrice < 0) {
-      return alert('Vui lòng nhập đủ: Tên tài sản, Số lượng (> 0) và Giá mua!');
+      return Utils.notify('Vui lòng nhập đủ: Tên tài sản, Số lượng (> 0) và Giá mua!', 'error');
     }
 
     const catalog = this.getAssetCatalog();
@@ -222,7 +222,7 @@ class InvestmentModule {
     // - Vàng / Bạc / VNĐ: phí trả bằng VNĐ → thực nhận = quantity, tổng tiền = quantity * buyPrice + fee
     const netQuantity = isCrypto ? Math.max(0, quantity - fee) : quantity;
     if (netQuantity <= 0) {
-      return alert('Phí giao dịch không được lớn hơn hoặc bằng số lượng mua!');
+      return Utils.notify('Phí giao dịch không được lớn hơn hoặc bằng số lượng mua!', 'error');
     }
     const effectiveBuyPrice = isCrypto
       ? (quantity * buyPrice) / netQuantity
@@ -380,8 +380,8 @@ class InvestmentModule {
     return true;
   }
 
-  deletePurchase(assetIdx, purchaseIdx) {
-    if (!confirm('Bạn có chắc muốn xóa lần mua này?')) return;
+  async deletePurchase(assetIdx, purchaseIdx) {
+    if (!(await Utils.confirm('Bạn có chắc muốn xóa lần mua này?', { title: 'Xóa giao dịch mua', okText: 'Xóa', danger: true }))) return;
     const asset = this.app.data.investments[assetIdx];
     if (!asset || !asset.purchases || !asset.purchases[purchaseIdx]) return;
 
@@ -406,8 +406,8 @@ class InvestmentModule {
     this.recordDailyNetWorth();
   }
 
-  deleteItem(idx) {
-    if (confirm('Bạn có chắc chắn muốn xóa toàn bộ tài sản này và lịch sử mua?')) {
+  async deleteItem(idx) {
+    if (await Utils.confirm('Bạn có chắc chắn muốn xóa toàn bộ tài sản này và lịch sử mua?', { title: 'Xóa tài sản', okText: 'Xóa', danger: true })) {
       if (this.app.data.investments && this.app.data.investments[idx]) {
         const item = this.app.data.investments[idx];
         const linkedExpenseIds = (item.purchases || []).map(purchase => purchase.expenseId).filter(Boolean);
@@ -964,7 +964,7 @@ class InvestmentModule {
     if (!select) return;
 
     if (list.length === 0) {
-      alert('Bạn chưa có tài sản nào để bán.');
+      Utils.notify('Bạn chưa có tài sản nào để bán.', 'error');
       return;
     }
 
@@ -1038,11 +1038,11 @@ class InvestmentModule {
     }
   }
 
-  confirmSellAsset() {
+  async confirmSellAsset() {
     const select = document.getElementById('sellAssetSelect');
     const idx = parseInt(select?.value || 0);
     const item = (this.app.data.investments || [])[idx];
-    if (!item) return alert('Tài sản không hợp lệ!');
+    if (!item) return Utils.notify('Tài sản không hợp lệ!', 'error');
 
     const sellQty = parseFloat(document.getElementById('sellQuantity')?.value);
     const sellPrice = Utils.parseDecimalInput(document.getElementById('sellPrice')?.value);
@@ -1051,9 +1051,9 @@ class InvestmentModule {
     const sellDate = document.getElementById('sellDate')?.value || new Date().toISOString().split('T')[0];
     const sellNotes = document.getElementById('sellNotes')?.value.trim();
 
-    if (isNaN(sellQty) || sellQty <= 0) return alert('Vui lòng nhập số lượng bán hợp lệ (> 0)!');
-    if (isNaN(sellPrice) || sellPrice <= 0) return alert('Vui lòng nhập giá bán hợp lệ (> 0)!');
-    if (sellQty > item.quantity) return alert(`Số lượng bán (${sellQty}) vượt quá số lượng đang có (${item.quantity})!`);
+    if (isNaN(sellQty) || sellQty <= 0) return Utils.notify('Vui lòng nhập số lượng bán hợp lệ (> 0)!', 'error');
+    if (isNaN(sellPrice) || sellPrice <= 0) return Utils.notify('Vui lòng nhập giá bán hợp lệ (> 0)!', 'error');
+    if (sellQty > item.quantity) return Utils.notify(`Số lượng bán (${sellQty}) vượt quá số lượng đang có (${item.quantity})!`, 'error');
 
     // Ghi nhận lượt bán vào purchases history (số âm) hoặc trừ số lượng
     const remainingQty = item.quantity - sellQty;
@@ -1074,7 +1074,7 @@ class InvestmentModule {
 
     if (remainingQty <= 0.000001) {
       // Đã bán hết -> Xóa tài sản
-      if (confirm(`Bạn đã bán hết toàn bộ ${item.name}. Hệ thống sẽ hoàn tất và gỡ tài sản này khỏi danh mục đang nắm giữ.`)) {
+      if (await Utils.confirm(`Bạn đã bán hết toàn bộ ${item.name}. Hệ thống sẽ hoàn tất và gỡ tài sản này khỏi danh mục đang nắm giữ.`, { title: 'Hoàn tất bán tài sản', okText: 'Đồng ý' })) {
         this.app.data.investments.splice(idx, 1);
       }
     } else {
@@ -1087,7 +1087,7 @@ class InvestmentModule {
     this.closeSellModal();
     this.renderInvestmentList();
     this.recordDailyNetWorth();
-    alert(`✅ Đã ghi nhận bán ${sellQty} ${item.name} thành công!`);
+    Utils.notify(`Đã ghi nhận bán ${sellQty} ${item.name} thành công!`, 'success');
   }
 
   // ──────────────────────────────────────────────

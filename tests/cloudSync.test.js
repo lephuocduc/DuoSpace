@@ -275,3 +275,52 @@ test('Worker checkSyncVersionConflict blocks missing or stale baseVersion and al
   // Explicit backup restore with forceOverwrite: true -> allowed
   assert.equal(checkSyncVersionConflict(782, { baseVersion: 0, forceOverwrite: true }).ok, true);
 });
+
+test('Worker CORS whitelist only allows GitHub Pages and localhost origins', async () => {
+  const { isAllowedCorsOrigin, getCorsHeaders } = await loadWorker();
+
+  assert.equal(isAllowedCorsOrigin('https://lephuocduc.github.io'), true);
+  assert.equal(isAllowedCorsOrigin('http://localhost:3000'), true);
+  assert.equal(isAllowedCorsOrigin('http://127.0.0.1:8787'), true);
+  assert.equal(isAllowedCorsOrigin('https://evil.example.com'), false);
+  assert.equal(isAllowedCorsOrigin('https://lephuocduc.github.io.evil.com'), false);
+
+  const allowedHeaders = getCorsHeaders(new Request('https://api.example.com', { headers: { Origin: 'https://lephuocduc.github.io' } }));
+  assert.equal(allowedHeaders['Access-Control-Allow-Origin'], 'https://lephuocduc.github.io');
+  assert.equal(allowedHeaders['Vary'], 'Origin');
+
+  const blockedHeaders = getCorsHeaders(new Request('https://api.example.com', { headers: { Origin: 'https://evil.example.com' } }));
+  assert.equal(blockedHeaders['Access-Control-Allow-Origin'], undefined);
+});
+
+test('Worker appendDeleteRemovedStatements deletes only removed IDs instead of wiping full table', async () => {
+  const { appendDeleteRemovedStatements } = await loadWorker();
+  const prepared = [];
+  const mockDb = {
+    prepare(sql) {
+      return {
+        sql,
+        bind(...args) {
+          return { sql, args };
+        }
+      };
+    }
+  };
+
+  // Non-empty IDs -> DELETE WHERE id NOT IN (?, ?)
+  await appendDeleteRemovedStatements(prepared, mockDb, 'todos', ['t1', 't2'], false);
+  assert.equal(prepared.length, 1);
+  assert.equal(prepared[0].sql, 'DELETE FROM todos WHERE id NOT IN (?, ?)');
+  assert.deepEqual(prepared[0].args, ['t1', 't2']);
+
+  // Empty array without allowEmpty -> no delete statement
+  const emptyBlocked = [];
+  await appendDeleteRemovedStatements(emptyBlocked, mockDb, 'notes', [], false);
+  assert.equal(emptyBlocked.length, 0);
+
+  // Empty array with allowEmpty: true -> full table delete
+  const emptyAllowed = [];
+  await appendDeleteRemovedStatements(emptyAllowed, mockDb, 'notes', [], true);
+  assert.equal(emptyAllowed.length, 1);
+  assert.equal(emptyAllowed[0].sql, 'DELETE FROM notes');
+});

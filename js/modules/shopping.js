@@ -85,15 +85,15 @@ class ShoppingModule {
     }
   }
   
-  deleteItem(id) {
-    if (!confirm('Xóa món đồ này?')) return;
+  async deleteItem(id) {
+    if (!(await Utils.confirm('Xóa món đồ này?', { title: 'Xóa món đồ', okText: 'Xóa', danger: true }))) return;
     this.app.data.shoppingList = (this.app.data.shoppingList || []).filter(s => s.id !== id);
     this.app.save();
     this.render();
   }
   
-  clearDone() {
-    if (!confirm('Xóa tất cả các món đồ đã gạch?')) return;
+  async clearDone() {
+    if (!(await Utils.confirm('Xóa tất cả các món đồ đã gạch?', { title: 'Dọn danh sách mua sắm', okText: 'Xóa', danger: true }))) return;
     this.app.data.shoppingList = (this.app.data.shoppingList || []).filter(s => !s.done);
     this.app.save();
     this.render();

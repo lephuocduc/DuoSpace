@@ -363,11 +363,12 @@ class NotesModule {
 
     if (!force && this.hasUnsavedChanges()) {
       if (this.showUnsavedDialog()) return;
-      const shouldSave = confirm('Sổ tay chưa được lưu. Bạn có muốn lưu lại không?');
-      if (shouldSave) {
-        this.saveNote();
-        return;
-      }
+      Utils.confirm('Sổ tay chưa được lưu. Bạn có muốn lưu lại không?', { title: 'Sổ tay chưa lưu', okText: 'Lưu lại', cancelText: 'Bỏ qua' })
+        .then((shouldSave) => {
+          if (shouldSave) this.saveNote();
+          else this.closeModal(true);
+        });
+      return;
     }
 
     this.dismissUnsavedDialog();
@@ -418,8 +419,8 @@ class NotesModule {
     Utils.notify('Đã lưu ghi chú!');
   }
   
-  deleteNote(id) {
-    if (!confirm('Xóa ghi chú này?')) return;
+  async deleteNote(id) {
+    if (!(await Utils.confirm('Xóa ghi chú này?', { title: 'Xóa ghi chú', okText: 'Xóa', danger: true }))) return;
     this.app.data.notes = (this.app.data.notes || []).filter(n => n.id !== id);
     this.app.save();
     this.render();

@@ -81,14 +81,14 @@ class SettingsModule {
     if (!input) return;
     const name = input.value.trim();
     if (!name) {
-      alert('Vui lòng nhập tên danh mục!');
+      Utils.notify('Vui lòng nhập tên danh mục!', 'error');
       input.focus();
       return;
     }
 
     const categories = this.getCategories(type);
     if (categories.some(c => c.toLowerCase() === name.toLowerCase())) {
-      alert(`Danh mục "${name}" đã tồn tại!`);
+      Utils.notify(`Danh mục "${name}" đã tồn tại!`, 'error');
       return;
     }
 
@@ -104,23 +104,23 @@ class SettingsModule {
     }
   }
 
-  editCategory(type, index) {
+  async editCategory(type, index) {
     const categories = this.getCategories(type);
     const oldName = categories[index];
     if (!oldName) return;
 
     const typeLabel = type === 'expense' ? 'chi tiêu' : type === 'income' ? 'thu nhập' : 'công việc';
-    const newName = prompt(`Sửa tên danh mục ${typeLabel}:`, oldName);
+    const newName = await Utils.prompt(`Sửa tên danh mục ${typeLabel}:`, oldName, { title: 'Đổi tên danh mục' });
     if (newName === null) return;
     const trimmed = newName.trim();
     if (!trimmed) {
-      alert('Tên danh mục không được để trống!');
+      Utils.notify('Tên danh mục không được để trống!', 'error');
       return;
     }
     if (trimmed === oldName) return;
 
     if (categories.some((c, i) => i !== index && c.toLowerCase() === trimmed.toLowerCase())) {
-      alert(`Danh mục "${trimmed}" đã tồn tại!`);
+      Utils.notify(`Danh mục "${trimmed}" đã tồn tại!`, 'error');
       return;
     }
 
@@ -136,7 +136,10 @@ class SettingsModule {
     }
 
     if (countAffected > 0) {
-      updateExisting = confirm(`Đang có ${countAffected} khoản ${typeLabel} sử dụng danh mục "${oldName}".\nBạn có muốn tự động cập nhật sang "${trimmed}" không?`);
+      updateExisting = await Utils.confirm(
+        `Đang có ${countAffected} khoản ${typeLabel} sử dụng danh mục "${oldName}".\nBạn có muốn tự động cập nhật sang "${trimmed}" không?`,
+        { title: 'Cập nhật dữ liệu cũ', okText: 'Cập nhật', cancelText: 'Giữ nguyên' }
+      );
     }
 
     categories[index] = trimmed;
@@ -167,13 +170,13 @@ class SettingsModule {
     }
   }
 
-  deleteCategory(type, index) {
+  async deleteCategory(type, index) {
     const categories = this.getCategories(type);
     const catName = categories[index];
     if (!catName) return;
 
     if (categories.length <= 1) {
-      alert('Không thể xóa hết danh mục. Bạn cần giữ lại ít nhất 1 danh mục!');
+      Utils.notify('Không thể xóa hết danh mục. Bạn cần giữ lại ít nhất 1 danh mục!', 'error');
       return;
     }
 
@@ -192,7 +195,7 @@ class SettingsModule {
       msg += `\nLƯU Ý: Đang có ${countAffected} ${typeLabel} dùng danh mục này. Dữ liệu cũ vẫn được giữ nguyên.`;
     }
 
-    if (!confirm(msg)) return;
+    if (!(await Utils.confirm(msg, { title: 'Xóa danh mục', okText: 'Xóa', danger: true }))) return;
 
     categories.splice(index, 1);
     this.app.data.settings.categories[type] = categories;
@@ -204,9 +207,9 @@ class SettingsModule {
     }
   }
 
-  resetCategories(type) {
+  async resetCategories(type) {
     const typeLabel = type === 'expense' ? 'Chi Tiêu' : type === 'income' ? 'Thu Nhập' : 'Công Việc';
-    if (!confirm(`Khôi phục danh sách Danh mục ${typeLabel} về mặc định hệ thống?`)) return;
+    if (!(await Utils.confirm(`Khôi phục danh sách Danh mục ${typeLabel} về mặc định hệ thống?`, { title: 'Khôi phục mặc định', okText: 'Khôi phục' }))) return;
 
     if (!this.app.data.settings) this.app.data.settings = {};
     if (!this.app.data.settings.categories) this.app.data.settings.categories = {};
@@ -243,7 +246,7 @@ class SettingsModule {
         if (!data || typeof data !== 'object') {
           throw new Error('Tệp không đúng định dạng sao lưu DuoSpace.');
         }
-        if (!confirm(`Khôi phục từ tệp "${file.name}" sẽ thay thế toàn bộ dữ liệu hiện có trên máy và Cloud. Bạn có chắc chắn?`)) return;
+        if (!(await Utils.confirm(`Khôi phục từ tệp "${file.name}" sẽ thay thế toàn bộ dữ liệu hiện có trên máy và Cloud. Bạn có chắc chắn?`, { title: 'Khôi phục sao lưu', okText: 'Khôi phục', danger: true }))) return;
         this.app.data = this.app.storage.mergeWithDefaults(data);
         this.app.log?.system('Khôi phục bản sao lưu', `Đã khôi phục dữ liệu từ tệp ${file.name}`);
         this.app.save();
@@ -254,17 +257,13 @@ class SettingsModule {
           await this.app.sync.pushToCloud({ forceOverwrite: true });
         }
 
-        if (typeof Utils !== 'undefined' && Utils.notify) {
-          Utils.notify('Đã khôi phục và đồng bộ bản sao lưu thành công!', 'success');
-        } else {
-          alert('Đã khôi phục bản sao lưu thành công.');
-        }
+        Utils.notify('Đã khôi phục và đồng bộ bản sao lưu thành công!', 'success');
       } catch (error) {
         console.error('Import backup error:', error);
-        alert(`Không thể khôi phục bản sao lưu: ${error.message}`);
+        Utils.notify(`Không thể khôi phục bản sao lưu: ${error.message}`, 'error');
       }
     };
-    reader.onerror = () => alert('Không thể đọc tệp sao lưu.');
+    reader.onerror = () => Utils.notify('Không thể đọc tệp sao lưu.', 'error');
     reader.readAsText(file);
   }
 
