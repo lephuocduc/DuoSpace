@@ -306,14 +306,30 @@ class MotorbikeModule {
         excludePositionKeywords: ['trước', 'truoc', 'front']
       },
       {
-        id: 'tires',
-        name: 'Lốp xe trước & sau (Tires)',
+        id: 'tires_front',
+        name: 'Lốp xe trước (Front Tire)',
         icon: 'fa-circle-notch',
         color: 'text-slate-600',
         intervalKm: 20000,
         intervalMonths: 24,
         recommendation: 'Khuyến nghị thay sau 2 năm hoặc 15.000 - 20.000 km',
-        keywords: ['lốp', 'vỏ xe', 'lop xe', 'vo xe', 'tire']
+        keywords: ['lốp trước', 'lốp xe trước', 'vỏ trước', 'vỏ xe trước', 'lop truoc', 'lop xe truoc', 'vo truoc', 'vo xe truoc', 'front tire'],
+        legacyKeywords: ['lốp', 'vỏ xe', 'lop xe', 'vo xe', 'tire'],
+        includePositionKeywords: ['trước', 'truoc', 'front'],
+        excludePositionKeywords: ['sau', 'rear']
+      },
+      {
+        id: 'tires_rear',
+        name: 'Lốp xe sau (Rear Tire)',
+        icon: 'fa-circle-notch',
+        color: 'text-slate-600',
+        intervalKm: 20000,
+        intervalMonths: 24,
+        recommendation: 'Khuyến nghị thay sau 2 năm hoặc 15.000 - 20.000 km',
+        keywords: ['lốp sau', 'lốp xe sau', 'vỏ sau', 'vỏ xe sau', 'lop sau', 'lop xe sau', 'vo sau', 'vo xe sau', 'rear tire'],
+        legacyKeywords: ['lốp', 'vỏ xe', 'lop xe', 'vo xe', 'tire'],
+        includePositionKeywords: ['sau', 'rear'],
+        excludePositionKeywords: ['trước', 'truoc', 'front']
       }
     ];
   }

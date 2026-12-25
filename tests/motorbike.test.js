@@ -248,3 +248,37 @@ test('brake pad matching preserves backward compatibility with legacy generic re
   assert.equal(nmaxStatuses.find(s => s.part.id === 'brake_pads_rear').lastOdo, 14000);
 });
 
+test('getPartsCatalog splits tires into front and rear and tracks them independently', () => {
+  const { app, moto, elements } = setupMotorbike();
+  const catalog = moto.getPartsCatalog();
+  const front = catalog.find(p => p.id === 'tires_front');
+  const rear = catalog.find(p => p.id === 'tires_rear');
+
+  assert.ok(front, 'tires_front should exist in catalog');
+  assert.ok(rear, 'tires_rear should exist in catalog');
+  assert.equal(catalog.find(p => p.id === 'tires'), undefined);
+
+  app.data.settings = { nmaxOdo: 18000, grandeOdo: 12000 };
+  app.data.bikeMaintenances = [
+    { id: 'tf1', bike: 'NMAX', title: 'Thay lốp xe trước, Thay má phanh sau', odo: 17000, cost: 650000, date: '2026-11-20T12:00:00.000Z' },
+    { id: 'tr1', bike: 'NMAX', title: 'Thay lốp xe sau', odo: 12000, cost: 850000, date: '2026-06-10T12:00:00.000Z' },
+    { id: 'tl1', bike: 'Grande', title: 'Thay lốp xe', odo: 10000, cost: 1100000, date: '2026-09-01T12:00:00.000Z' }
+  ];
+
+  const nmaxStatuses = moto.getPartsStatus('NMAX');
+  assert.equal(nmaxStatuses.find(s => s.part.id === 'tires_front').lastOdo, 17000);
+  assert.equal(nmaxStatuses.find(s => s.part.id === 'tires_rear').lastOdo, 12000);
+
+  // Backward compatibility with legacy generic "Thay lốp xe"
+  const grandeStatuses = moto.getPartsStatus('Grande');
+  assert.equal(grandeStatuses.find(s => s.part.id === 'tires_front').lastOdo, 10000);
+  assert.equal(grandeStatuses.find(s => s.part.id === 'tires_rear').lastOdo, 10000);
+
+  moto.currentPartsBike = 'NMAX';
+  moto.renderPartsStatusContent();
+  const modalHtml = elements.partsModalList.innerHTML;
+  assert.ok(modalHtml.includes('Lốp xe trước (Front Tire)'));
+  assert.ok(modalHtml.includes('Lốp xe sau (Rear Tire)'));
+});
+
+
