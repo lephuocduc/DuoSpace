@@ -280,14 +280,30 @@ class MotorbikeModule {
         keywords: ['curoa', 'dây curoa', 'bi nồi', 'vệ sinh nồi', 'làm nồi']
       },
       {
-        id: 'brake_pads',
-        name: 'Má phanh / Bố thắng (Brake Pads)',
+        id: 'brake_pads_front',
+        name: 'Má phanh trước (Front Brake Pads)',
         icon: 'fa-compact-disc',
         color: 'text-rose-500',
         intervalKm: 12000,
         intervalMonths: 12,
         recommendation: 'Khuyến nghị kiểm tra định kỳ, thay sau 1 năm hoặc 10.000 - 15.000 km',
-        keywords: ['má phanh', 'bố thắng', 'phanh', 'thắng', 'ma phanh']
+        keywords: ['má phanh trước', 'bố thắng trước', 'phanh trước', 'thắng trước', 'ma phanh truoc', 'bo thang truoc', 'front brake'],
+        legacyKeywords: ['má phanh', 'bố thắng', 'phanh', 'thắng', 'ma phanh', 'bo thang'],
+        includePositionKeywords: ['trước', 'truoc', 'front'],
+        excludePositionKeywords: ['sau', 'rear']
+      },
+      {
+        id: 'brake_pads_rear',
+        name: 'Má phanh sau (Rear Brake Pads)',
+        icon: 'fa-compact-disc',
+        color: 'text-rose-500',
+        intervalKm: 12000,
+        intervalMonths: 12,
+        recommendation: 'Khuyến nghị kiểm tra định kỳ, thay sau 1 năm hoặc 10.000 - 15.000 km',
+        keywords: ['má phanh sau', 'bố thắng sau', 'phanh sau', 'thắng sau', 'ma phanh sau', 'bo thang sau', 'rear brake'],
+        legacyKeywords: ['má phanh', 'bố thắng', 'phanh', 'thắng', 'ma phanh', 'bo thang'],
+        includePositionKeywords: ['sau', 'rear'],
+        excludePositionKeywords: ['trước', 'truoc', 'front']
       },
       {
         id: 'tires',
@@ -300,6 +316,27 @@ class MotorbikeModule {
         keywords: ['lốp', 'vỏ xe', 'lop xe', 'vo xe', 'tire']
       }
     ];
+  }
+
+  _matchesPart(title, part) {
+    const titleLower = (title || '').toLowerCase();
+    if (!titleLower) return false;
+
+    const segments = titleLower
+      .split(/[,;\n]+/)
+      .map(s => s.trim())
+      .filter(Boolean);
+
+    return segments.some(seg => {
+      if (part.keywords.some(k => seg.includes(k))) return true;
+      if (!part.legacyKeywords || !part.legacyKeywords.some(k => seg.includes(k))) return false;
+
+      const hasIncludePos = (part.includePositionKeywords || []).some(k => seg.includes(k));
+      if (hasIncludePos) return true;
+
+      const hasExcludePos = (part.excludePositionKeywords || []).some(k => seg.includes(k));
+      return !hasExcludePos;
+    });
   }
 
   openPartsStatusModal(bikeName) {
@@ -326,10 +363,7 @@ class MotorbikeModule {
       .sort((a, b) => new Date(b.date) - new Date(a.date));
 
     return catalog.map(part => {
-      const lastMaint = maintenances.find(m => {
-        const titleLower = (m.title || '').toLowerCase();
-        return part.keywords.some(k => titleLower.includes(k));
-      });
+      const lastMaint = maintenances.find(m => this._matchesPart(m.title, part));
 
       let lastDateStr = 'Chưa ghi nhận';
       let lastOdo = 0;
@@ -469,43 +503,9 @@ class MotorbikeModule {
 
     if (!container) return;
 
-    const catalog = this.getPartsCatalog();
-    const maintenances = (this.app.data.bikeMaintenances || [])
-      .filter(m => m.bike === bike)
-      .sort((a, b) => new Date(b.date) - new Date(a.date));
+    const statuses = this.getPartsStatus(bike);
 
-    container.innerHTML = catalog.map(part => {
-      // Tìm lần bảo dưỡng gần nhất liên quan tới part này
-      const lastMaint = maintenances.find(m => {
-        const titleLower = (m.title || '').toLowerCase();
-        return part.keywords.some(k => titleLower.includes(k));
-      });
-
-      let lastDateStr = 'Chưa ghi nhận';
-      let lastOdo = 0;
-      let nextOdo = currentOdo + part.intervalKm;
-      let nextDateStr = 'Theo mốc ODO';
-      let kmUsed = 0;
-      let progressPct = 0;
-
-      if (lastMaint) {
-        lastDateStr = Utils.formatDate(lastMaint.date);
-        lastOdo = lastMaint.odo || 0;
-        kmUsed = Math.max(0, currentOdo - lastOdo);
-        nextOdo = lastOdo + part.intervalKm;
-
-        const nextDate = new Date(lastMaint.date);
-        nextDate.setMonth(nextDate.getMonth() + part.intervalMonths);
-        nextDateStr = Utils.formatDate(nextDate.toISOString());
-
-        progressPct = Math.min(100, Math.round((kmUsed / part.intervalKm) * 100));
-      } else {
-        // Chưa có lịch sử thay -> tính từ ODO hiện tại
-        kmUsed = currentOdo % part.intervalKm;
-        progressPct = Math.min(100, Math.round((kmUsed / part.intervalKm) * 100));
-        nextOdo = currentOdo + (part.intervalKm - kmUsed);
-      }
-
+    container.innerHTML = statuses.map(({ part, currentOdo, lastDateStr, lastOdo, nextOdo, nextDateStr, kmUsed, progressPct }) => {
       const isWarning = progressPct >= 85 || currentOdo >= nextOdo;
       const progressColor = isWarning ? 'bg-rose-500' : progressPct >= 60 ? 'bg-amber-500' : 'bg-emerald-500';
       const statusBadge = isWarning 

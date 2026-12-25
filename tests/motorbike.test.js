@@ -195,3 +195,56 @@ test('saveBikeInfo and loadBikeInfoToForm persist plate, chassis, and ODO in set
   assert.equal(app.data.settings.grandeChassis, 'CHASSIS-GRANDE');
   assert.equal(app.data.settings.grandeOdo, 8500);
 });
+
+test('getPartsCatalog splits brake pads into front and rear and tracks them independently', () => {
+  const { app, moto, elements } = setupMotorbike();
+  const catalog = moto.getPartsCatalog();
+  const front = catalog.find(p => p.id === 'brake_pads_front');
+  const rear = catalog.find(p => p.id === 'brake_pads_rear');
+
+  assert.ok(front, 'brake_pads_front should exist in catalog');
+  assert.ok(rear, 'brake_pads_rear should exist in catalog');
+  assert.equal(catalog.find(p => p.id === 'brake_pads'), undefined);
+
+  // Front only + rear tire in same entry should not match rear brake pad
+  app.data.settings = { nmaxOdo: 16000, grandeOdo: 8200 };
+  app.data.bikeMaintenances = [
+    { id: 'bf1', bike: 'NMAX', title: 'Thay má phanh trước, Thay lốp sau', odo: 15000, cost: 200000, date: '2026-11-20T12:00:00.000Z' },
+    { id: 'br1', bike: 'NMAX', title: 'Thay má phanh sau', odo: 10000, cost: 180000, date: '2026-06-10T12:00:00.000Z' }
+  ];
+
+  const statuses = moto.getPartsStatus('NMAX');
+  const frontStatus = statuses.find(s => s.part.id === 'brake_pads_front');
+  const rearStatus = statuses.find(s => s.part.id === 'brake_pads_rear');
+
+  assert.equal(frontStatus.lastOdo, 15000);
+  assert.equal(frontStatus.kmUsed, 1000);
+  assert.equal(rearStatus.lastOdo, 10000);
+  assert.equal(rearStatus.kmUsed, 6000);
+
+  moto.currentPartsBike = 'NMAX';
+  moto.renderPartsStatusContent();
+  const modalHtml = elements.partsModalList.innerHTML;
+  assert.ok(modalHtml.includes('Má phanh trước (Front Brake Pads)'));
+  assert.ok(modalHtml.includes('Má phanh sau (Rear Brake Pads)'));
+  assert.ok(modalHtml.includes('15.000 km'));
+  assert.ok(modalHtml.includes('10.000 km'));
+});
+
+test('brake pad matching preserves backward compatibility with legacy generic records', () => {
+  const { app, moto } = setupMotorbike();
+  app.data.settings = { nmaxOdo: 15000, grandeOdo: 9000 };
+  app.data.bikeMaintenances = [
+    { id: 'leg1', bike: 'Grande', title: 'Thay má phanh / Bố thắng', odo: 8000, cost: 150000, date: '2026-10-01T12:00:00.000Z' },
+    { id: 'both1', bike: 'NMAX', title: 'Thay má phanh trước & sau', odo: 14000, cost: 350000, date: '2026-11-01T12:00:00.000Z' }
+  ];
+
+  const grandeStatuses = moto.getPartsStatus('Grande');
+  assert.equal(grandeStatuses.find(s => s.part.id === 'brake_pads_front').lastOdo, 8000);
+  assert.equal(grandeStatuses.find(s => s.part.id === 'brake_pads_rear').lastOdo, 8000);
+
+  const nmaxStatuses = moto.getPartsStatus('NMAX');
+  assert.equal(nmaxStatuses.find(s => s.part.id === 'brake_pads_front').lastOdo, 14000);
+  assert.equal(nmaxStatuses.find(s => s.part.id === 'brake_pads_rear').lastOdo, 14000);
+});
+
