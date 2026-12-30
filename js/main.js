@@ -116,6 +116,9 @@ class DuoSpaceApp {
   }
 
   setupEventListeners() {
+    if (typeof SidebarManager !== 'undefined' && typeof SidebarManager.init === 'function') {
+      SidebarManager.init();
+    }
     document.addEventListener('keydown', (e) => {
       if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'h') {
         e.preventDefault();

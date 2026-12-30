@@ -11,8 +11,27 @@ body {
   touch-action: none !important;
 }
 
+#sidebar.sidebar-transition,
 .sidebar-transition {
-  transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  transition-property: transform, background-color, border-color, color;
+  transition-duration: 0.28s, 0.15s, 0.15s, 0.15s;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+#sidebar {
+  height: 100svh;
+  touch-action: pan-y;
+}
+
+#sidebarOverlay {
+  touch-action: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #sidebar.sidebar-transition,
+  .sidebar-transition {
+    transition: none;
+  }
 }
 
 .tab-content {

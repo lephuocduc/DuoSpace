@@ -40,7 +40,7 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"
     integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4"
     crossorigin="anonymous"></script>
-  <link rel="stylesheet" href="css/custom.css?v=1.1">
+  <link rel="stylesheet" href="css/custom.css?v=1.2">
 </head>
 
 <body
@@ -54,7 +54,8 @@
       class="px-3.5 sm:px-6 pt-7 md:pt-6 pb-3.5 bg-slate-50/90 dark:bg-slate-900/90 backdrop-blur-md sticky top-0 z-20 border-b border-gray-100 dark:border-slate-800 transition-colors">
       <div class="flex justify-between items-center gap-2 max-w-5xl mx-auto">
         <div class="flex items-center space-x-2 sm:space-x-3 min-w-0 flex-1">
-          <button onclick="toggleSidebar()" aria-label="Mở menu"
+          <button id="sidebarToggleBtn" onclick="toggleSidebar()" aria-label="Mở menu" aria-controls="sidebar"
+            aria-expanded="false"
             class="lg:hidden w-9 h-9 bg-gray-200/60 dark:bg-slate-800 rounded-full flex items-center justify-center text-gray-700 dark:text-slate-200 active:scale-95 transition-transform hover:bg-gray-300/60 dark:hover:bg-slate-700 shrink-0">
             <i class="fa-solid fa-bars text-base"></i>
           </button>
@@ -1278,8 +1279,8 @@
       class="lg:hidden fixed inset-0 bg-black/40 backdrop-blur-sm opacity-0 pointer-events-none transition-opacity duration-300 z-30">
     </div>
 
-    <aside id="sidebar"
-      class="fixed top-0 left-0 h-screen w-64 bg-white dark:bg-slate-900 z-40 -translate-x-full lg:translate-x-0 sidebar-transition shadow-2xl lg:shadow-none lg:border-r lg:border-gray-200 dark:lg:border-slate-800 px-4 py-3.5 flex flex-col justify-between transition-colors">
+    <aside id="sidebar" aria-label="Menu điều hướng"
+      class="fixed top-0 left-0 h-screen w-64 bg-white dark:bg-slate-900 z-40 -translate-x-full lg:translate-x-0 sidebar-transition shadow-2xl lg:shadow-none lg:border-r lg:border-gray-200 dark:lg:border-slate-800 px-4 py-3.5 flex flex-col justify-between">
       <div class="flex-1 min-h-0 flex flex-col space-y-2.5">
         <div class="pb-2.5 border-b border-gray-100 dark:border-slate-800 space-y-2 shrink-0">
           <div class="flex items-center justify-between px-1">
@@ -1901,7 +1902,7 @@
   <script src="js/priceConfig.js?v=3.4"></script>
   <script src="js/priceUpdater.js?v=3.7"></script>
   <script src="js/ui/theme.js"></script>
-  <script src="js/ui/sidebar.js?v=3.1"></script>
+  <script src="js/ui/sidebar.js?v=3.2"></script>
   <script src="js/ui/tabs.js?v=3.11"></script>
   <script src="js/ui/modal.js"></script>
   <script src="js/charts/weight.js?v=1.1"></script>
@@ -1920,7 +1921,7 @@
   <script src="js/modules/calendar.js?v=3.3"></script>
   <script src="js/modules/notes.js?v=3.9"></script>
   <script src="js/modules/pushNotifications.js?v=1.0"></script>
-  <script src="js/main.js?v=3.10"></script>
+  <script src="js/main.js?v=3.11"></script>
 </body>
 
 </html>

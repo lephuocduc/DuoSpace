@@ -6,8 +6,10 @@ const ROOT = path.resolve(__dirname, '..', '..');
 
 function createMockElement(id, initial = {}) {
   const classes = new Set(initial.classes || []);
+  const attrs = { ...(initial.attributes || {}) };
   return {
     id,
+    tagName: initial.tagName ?? 'DIV',
     value: initial.value ?? '',
     checked: initial.checked ?? false,
     innerText: initial.innerText ?? '',
@@ -16,6 +18,18 @@ function createMockElement(id, initial = {}) {
     className: initial.className ?? '',
     options: initial.options ?? [],
     selectionEnd: initial.selectionEnd ?? 0,
+    style: { ...(initial.style || {}) },
+    attributes: attrs,
+    offsetWidth: initial.offsetWidth ?? 0,
+    scrollWidth: initial.scrollWidth ?? 0,
+    clientWidth: initial.clientWidth ?? 0,
+    parentElement: initial.parentElement ?? null,
+    setAttribute(name, value) {
+      attrs[name] = String(value);
+    },
+    getAttribute(name) {
+      return Object.prototype.hasOwnProperty.call(attrs, name) ? attrs[name] : null;
+    },
     setSelectionRange(start, end) {
       this.selectionStart = start;
       this.selectionEnd = end;
@@ -110,7 +124,7 @@ function loadScripts(context, relPaths) {
     const absPath = path.join(ROOT, relPath);
     const code = fs.readFileSync(absPath, 'utf8');
     // Expose top-level const/class declarations on globalThis inside the sandbox
-    const wrapped = `${code}\n;if (typeof Utils !== 'undefined') globalThis.Utils = Utils;\nif (typeof CONFIG !== 'undefined') globalThis.CONFIG = CONFIG;\nif (typeof PRICE_CONFIG !== 'undefined') globalThis.PRICE_CONFIG = PRICE_CONFIG;\nif (typeof PriceUpdater !== 'undefined') globalThis.PriceUpdater = PriceUpdater;\nif (typeof priceUpdater !== 'undefined') globalThis.priceUpdater = priceUpdater;\nif (typeof InvestmentModule !== 'undefined') globalThis.InvestmentModule = InvestmentModule;\nif (typeof MotorbikeModule !== 'undefined') globalThis.MotorbikeModule = MotorbikeModule;\nif (typeof CloudSync !== 'undefined') globalThis.CloudSync = CloudSync;\nif (typeof NotesModule !== 'undefined') globalThis.NotesModule = NotesModule;\nif (typeof Storage !== 'undefined') globalThis.Storage = Storage;\n`;
+    const wrapped = `${code}\n;if (typeof Utils !== 'undefined') globalThis.Utils = Utils;\nif (typeof CONFIG !== 'undefined') globalThis.CONFIG = CONFIG;\nif (typeof PRICE_CONFIG !== 'undefined') globalThis.PRICE_CONFIG = PRICE_CONFIG;\nif (typeof PriceUpdater !== 'undefined') globalThis.PriceUpdater = PriceUpdater;\nif (typeof priceUpdater !== 'undefined') globalThis.priceUpdater = priceUpdater;\nif (typeof InvestmentModule !== 'undefined') globalThis.InvestmentModule = InvestmentModule;\nif (typeof MotorbikeModule !== 'undefined') globalThis.MotorbikeModule = MotorbikeModule;\nif (typeof CloudSync !== 'undefined') globalThis.CloudSync = CloudSync;\nif (typeof NotesModule !== 'undefined') globalThis.NotesModule = NotesModule;\nif (typeof SidebarManager !== 'undefined') globalThis.SidebarManager = SidebarManager;\nif (typeof Storage !== 'undefined') globalThis.Storage = Storage;\n`;
     vm.runInContext(wrapped, context, { filename: relPath });
   }
   return context;
